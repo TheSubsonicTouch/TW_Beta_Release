@@ -1178,16 +1178,39 @@ static float play_times(const fc_state *st, float *t)
     return n >= 2 ? t[n - 1] : 0.0f;
 }
 
+/* Shape-preserving cubic with time-aware tangents. Hits each recorded key, keeps
+ * two-key paths linear and does not overshoot a component at a corner/turnaround. */
+static float play_curve(const float *t, const float *v, int n, int i, float u)
+{
+    float h = t[i + 1] - t[i], d = (v[i + 1] - v[i]) / h;
+    float m0 = d, m1 = d, u2 = u * u, u3 = u2 * u;
+    if (i > 0) {
+        float hp = t[i] - t[i - 1], dp = (v[i] - v[i - 1]) / hp;
+        if (dp * d <= 0.0f) m0 = 0.0f;
+        else { float w1 = 2.0f * h + hp, w2 = h + 2.0f * hp;
+               m0 = (w1 + w2) / (w1 / dp + w2 / d); }
+    }
+    if (i + 2 < n) {
+        float hn = t[i + 2] - t[i + 1], dn = (v[i + 2] - v[i + 1]) / hn;
+        if (d * dn <= 0.0f) m1 = 0.0f;
+        else { float w1 = 2.0f * hn + h, w2 = hn + 2.0f * h;
+               m1 = (w1 + w2) / (w1 / d + w2 / dn); }
+    }
+    return (2*u3 - 3*u2 + 1)*v[i] + (u3 - 2*u2 + u)*h*m0 +
+           (-2*u3 + 3*u2)*v[i + 1] + (u3 - u2)*h*m1;
+}
+
 float fc_play_fov(const fc_state *st, float clock)
 {
-    float t[FC_MAX_KEYS]; int i, n;
+    float t[FC_MAX_KEYS], values[FC_MAX_KEYS]; int i, n;
     if (!st || (n = st->path_count) < 2 || n > FC_MAX_KEYS) return st ? st->fov : 60.0f;
     play_times(st, t);
+    for (i = 0; i < n; ++i) values[i] = st->path[i].fov;
     if (!(clock > t[0])) return st->path[0].fov;
     for (i = 1; i < n; ++i) {
         if (clock < t[i]) {
             float u = (clock - t[i - 1]) / (t[i] - t[i - 1]);
-            return st->path[i - 1].fov + u * (st->path[i].fov - st->path[i - 1].fov);
+            return play_curve(t, values, n, i - 1, u);
         }
     }
     return st->path[n - 1].fov;
@@ -1211,14 +1234,14 @@ int fc_projection_fov(fc_mat *m, float degrees)
 
 int fc_play_pose(const fc_state *st, float clock, float pos[3], float *yaw, float *pitch)
 {
-    float t[FC_MAX_KEYS], yawu[FC_MAX_KEYS];
+    float t[FC_MAX_KEYS], yawu[FC_MAX_KEYS], values[FC_MAX_KEYS];
     const fc_keyframe *path;
     float total;
     int n, i;
 
     if (!st || !pos) return 0;
     n = st->path_count;
-    if (n < 2) return 0;
+    if (n < 2 || n > FC_MAX_KEYS) return 0;
     path = st->path;
     total = play_times(st, t);
     if (!(total > 0.0f)) return 0;
@@ -1248,29 +1271,26 @@ int fc_play_pose(const fc_state *st, float clock, float pos[3], float *yaw, floa
         return 1;
     }
 
-    /* Between two keys: straight from one pose to the next, along the clock, which is
-     * what the playback has always done - the camera travels exactly as fast as it was
-     * flown and is already moving on the first frame. */
+    /* Smooth velocity through intermediate keys, without component overshoot. */
     for (i = 0; i + 1 < n; i++) {
         float span, u;
-
+        int axis, j;
         if (clock < t[i] || clock > t[i + 1]) continue;
         span = t[i + 1] - t[i];
         u = span > 1e-6f ? (clock - t[i]) / span : 0.0f;
-
-        pos[0] = path[i].pos[0] + (path[i + 1].pos[0] - path[i].pos[0]) * u;
-        pos[1] = path[i].pos[1] + (path[i + 1].pos[1] - path[i].pos[1]) * u;
-        pos[2] = path[i].pos[2] + (path[i + 1].pos[2] - path[i].pos[2]) * u;
-
+        for (axis = 0; axis < 3; ++axis) {
+            for (j = 0; j < n; ++j) values[j] = path[j].pos[axis];
+            pos[axis] = play_curve(t, values, n, i, u);
+        }
         if (yaw) {
-            float y = yawu[i] + (yawu[i + 1] - yawu[i]) * u;
+            float y = play_curve(t, yawu, n, i, u);
             while (y > FC_PI) y -= 2.0f * FC_PI;
             while (y < -FC_PI) y += 2.0f * FC_PI;
             *yaw = y;
         }
         if (pitch) {
-            *pitch = clampf(path[i].pitch + (path[i + 1].pitch - path[i].pitch) * u,
-                            -1.5533f, 1.5533f);
+            for (j = 0; j < n; ++j) values[j] = path[j].pitch;
+            *pitch = clampf(play_curve(t, values, n, i, u), -1.5533f, 1.5533f);
         }
         return 1;
     }

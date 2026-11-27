@@ -78,6 +78,16 @@ camera moving, so the key means "show me the shot".
 The key itself is J since build 11 (K up to build 10), so it sits next to L and is out of
 the way of the WASD hand.
 
+WHAT BUILD 40 CHANGED ABOUT THE PLAYBACK
+Playback now uses a time-aware, shape-preserving curve through the recorded keys.
+It reaches each key at its recorded time, keeps two-key paths straight, and smooths
+velocity at intermediate keys without overshooting their coordinates. FOV and
+rotation follow the same approach; yaw still takes the short route. The camera
+selector is less eager to swap to a secondary camera, a reacquired camera keeps
+the current playback pose, and the view hook reads a coherent pose snapshot.
+These are stability improvements, not proof that every game camera switch is
+covered. Please test in-game; F10 still releases the camera and controls.
+
 WHAT BUILD 12 CHANGED ABOUT THE PLAYBACK
 ----------------------------------------
 

@@ -712,9 +712,8 @@ static void test_follow_pan(void)
     CHECK(NEAR(st.yaw, 0.25f, 1e-6), "and the first angle after switching on is a baseline again");
 }
 
-/* The playback travels from keyframe to keyframe exactly as fast as the camera flew, is
- * moving on the first frame, lands on the last key, and plays at all even when the
- * recorded times are unusable. */
+/* Playback reaches recorded keys smoothly, starts moving immediately, lands on the
+ * last key and plays even when recorded times are unusable. */
 static void test_playback_path(void)
 {
     fc_config cfg;
@@ -746,11 +745,43 @@ static void test_playback_path(void)
     fc_play_pose(&st, 2.0f, a, NULL, NULL);
     CHECK(NEAR(a[0], 10.0f, 1e-3) && NEAR(a[1], 10.0f, 1e-3), "and finishes on the last one");
 
-    /* halfway through the first leg is halfway along it, and already moving */
+    /* The first leg is already moving and eases into the corner. */
     fc_play_pose(&st, 0.01f, a, NULL, NULL);
     CHECK(a[0] > 0.05f, "the camera is moving on the first frame (%f)", a[0]);
     fc_play_pose(&st, 0.5f, a, NULL, NULL);
-    CHECK(NEAR(a[0], 5.0f, 1e-3) && NEAR(a[1], 0.0f, 1e-3), "half a second in is halfway (%f)", a[0]);
+    CHECK(a[0] > 5.0f && a[0] < 10.0f && NEAR(a[1], 0.0f, 1e-3), "eases through corner without overshoot (%f)", a[0]);
+    {
+        float l[3], r[3], mid[3];
+        fc_play_pose(&st, 0.999f, l, NULL, NULL);
+        fc_play_pose(&st, 1.0f, mid, NULL, NULL);
+        fc_play_pose(&st, 1.001f, r, NULL, NULL);
+        CHECK(fabsf((mid[0]-l[0]) - (r[0]-mid[0])) < 0.001f &&
+              fabsf((mid[1]-l[1]) - (r[1]-mid[1])) < 0.001f,
+              "velocity is continuous at a corner");
+    }
+
+    /* Uneven times and a reversal must stay within each segment and have
+     * matching velocities on both sides of the middle key. */
+    {
+        fc_state uneven;
+        float left[3], at[3], right[3];
+        fc_init(&uneven, &cfg);
+        uneven.path_count = 3;
+        uneven.path[0].time = 0.0f; uneven.path[0].pos[0] = 0.0f;
+        uneven.path[1].time = 0.2f; uneven.path[1].pos[0] = 10.0f;
+        uneven.path[2].time = 3.0f; uneven.path[2].pos[0] = 4.0f;
+        for (int j = 0; j <= 300; ++j) {
+            float time = j * 0.01f;
+            fc_play_pose(&uneven, time, a, NULL, NULL);
+            CHECK(a[0] >= -0.001f && a[0] <= 10.001f,
+                  "uneven reversal does not overshoot (%f)", a[0]);
+        }
+        fc_play_pose(&uneven, 0.19999f, left, NULL, NULL);
+        fc_play_pose(&uneven, 0.2f, at, NULL, NULL);
+        fc_play_pose(&uneven, 0.20001f, right, NULL, NULL);
+        CHECK(fabsf((at[0]-left[0]) - (right[0]-at[0])) < 0.0001f,
+              "uneven reversal has continuous velocity");
+    }
 
     /* a pair that crosses 180 degrees turns the short way, not all the way round */
     {
@@ -953,7 +984,7 @@ static void test_keyframes(void)
     CHECK(NEAR(st.pos[0], 2.5f, 1e-3), "a quarter of the way through the first leg (%f)", st.pos[0]);
     CHECK(fc_play_step(&st, 0.5f, &out), "still playing");
     CHECK(NEAR(st.pos[0], 5.0f, 1e-3), "halfway through the first leg (%f)", st.pos[0]);
-    CHECK(NEAR(st.fov, 60.0f, 1e-3), "FOV interpolates with the path");
+    CHECK(st.fov > 60.0f && st.fov < 80.0f, "FOV smoothly interpolates without overshoot");
     CHECK(NEAR(fc_play_fov(&st, -1), 40.0f, 1e-3) && NEAR(fc_play_fov(&st, 100), 100.0f, 1e-3), "FOV clamps at endpoints");
     CHECK(NEAR(st.yaw, 0.1f, 1e-3), "and the angle is interpolated too (%f)", st.yaw);
 

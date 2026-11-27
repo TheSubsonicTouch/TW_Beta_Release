@@ -197,8 +197,31 @@ int    g_panSamples = 0;   // game camera poses seen while following (the turns 
 ULONGLONG g_lastPlayReport = 0;   // last "playback ... of ... s" line
 
 
-// the fresh answer the view detour hands out
-fc_mat g_viewOut;
+// Publish a coherent pose to accessor callers. The accessor can run on another
+// thread while the camera worker updates g_state; never expose a shared mutable
+// matrix or read a half-updated pose from there.
+SRWLOCK g_viewLock = SRWLOCK_INIT;
+fc_mat g_publishedView;
+void *g_publishedObject = nullptr;
+void *g_publishedOriginalView = nullptr;
+thread_local fc_mat g_threadView;
+
+void PublishView() {
+    fc_mat view, output;
+    fc_mat_from_pose(&view, g_state.pos, g_state.yaw, g_state.pitch, g_cam.viewSign);
+    if (g_cam.transposed) fc_mat_transpose(&view, &output); else output = view;
+    AcquireSRWLockExclusive(&g_viewLock);
+    g_publishedView = output;
+    g_publishedObject = g_cam.obj;
+    g_publishedOriginalView = g_cam.obj ? g_cam.obj + g_cam.viewOff : nullptr;
+    ReleaseSRWLockExclusive(&g_viewLock);
+}
+void ClearPublishedView() {
+    AcquireSRWLockExclusive(&g_viewLock);
+    g_publishedObject = nullptr;
+    g_publishedOriginalView = nullptr;
+    ReleaseSRWLockExclusive(&g_viewLock);
+}
 
 Probe     g_probes[kProbeSlots] = {};
 uintptr_t g_scanAddr = 0x10000;
@@ -749,14 +772,19 @@ void *CallOriginal(Accessor &acc, void *self) {
 // every call while free cam is off, go to the untouched original.
 extern "C" void *FreeCamViewAccessor(void *self) {
     InterlockedIncrement(&g_accessorCalls);
-    if (g_live && self && self == g_cam.obj) {
-        fc_mat view;
-        fc_mat_from_pose(&view, g_state.pos, g_state.yaw, g_state.pitch, g_cam.viewSign);
-        if (g_cam.transposed) fc_mat_transpose(&view, &g_viewOut);
-        else g_viewOut = view;
+    void *originalView = nullptr;
+    bool ours = false;
+    AcquireSRWLockShared(&g_viewLock);
+    if (self && self == g_publishedObject) {
+        g_threadView = g_publishedView;
+        originalView = g_publishedOriginalView;
+        ours = true;
+    }
+    ReleaseSRWLockShared(&g_viewLock);
+    if (ours) {
         InterlockedIncrement(&g_accessorAnswers);
-        TouchProbe(self, g_cam.obj + g_cam.viewOff);
-        return &g_viewOut;
+        TouchProbe(self, originalView);
+        return &g_threadView;
     }
     void *answer = CallOriginal(g_viewAcc, self);
     // The renderer asking about a camera is the one reliable statement about which
@@ -1189,16 +1217,22 @@ bool FollowCameraSwitch() {
     float player[3] = { 0.0f, 0.0f, 0.0f };
     const bool havePlayer = PlayerPosition(player);
 
+    LONG currentCalls = 0;
+    for (int i = 0; i < kProbeSlots; ++i)
+        if (g_probes[i].obj == g_cam.obj) currentCalls = g_probes[i].calls;
+    // Several camera objects may be queried every frame. Do not bounce between
+    // them just because a secondary one crosses the minimum probe threshold.
     for (int i = 0; i < kProbeSlots; i++) {
         Probe &p = g_probes[i];
         if (!p.obj || p.obj == g_cam.obj) continue;
-        if (p.calls < kProbeEnough) continue;
+        if (p.calls < kProbeEnough || p.calls <= currentCalls * 2) continue;
         Camera next;
         if (!TakeCandidate(p.obj, p.viewPtr, p.calls, player, havePlayer, &next,
                            "the camera the renderer switched to", false))
             continue;
         RestoreProjection();
         g_cam = next;      // the pose in g_state carries straight over
+        PublishView();
         TW_Log("FreeCam: the game switched cameras; carrying on from %.1f %.1f %.1f",
                g_state.pos[0], g_state.pos[1], g_state.pos[2]);
         return true;
@@ -1856,6 +1890,14 @@ void HandleHotkeys() {
 // pose out of it, and hand that to the state machine.
 bool StartFlying() {
     if (!g_cam.obj) return false;
+    if (g_live) {
+        // Reacquisition is not a new flight. Keep the path clock and current
+        // pose rather than jumping to the player's camera and restarting playback.
+        g_haveWrote = 0;
+        PublishView();
+        TW_Log("FreeCam: reattached camera; preserving flight and playback pose");
+        return true;
+    }
 
     fc_mat raw = g_cam.savedView;
     if (Readable(g_cam.obj + g_cam.viewOff, 64))
@@ -1913,6 +1955,7 @@ bool StartFlying() {
 
     g_looking = false;
     g_live = 1;
+    PublishView();
     timeBeginPeriod(1);      // 1 ms sleeps while flying; lowered in StopFlying
 
     // Once, when the camera is first found: stand in front of the game's own input, so
@@ -1929,6 +1972,7 @@ bool StartFlying() {
 }
 
 void StopFlying() {
+    ClearPublishedView();
     RestoreProjection();
     InputBlockSetActive(false);      // the controls are the player's again
     g_playerFree = 0;                // and the next flight starts with the player held
@@ -2036,7 +2080,7 @@ DWORD WINAPI Loop(LPVOID) {
 
     // The 1 ms timer is raised in StartFlying and lowered in StopFlying: a thread that is
     // only alive so the menu can spawn something must not hold the system timer down.
-    TW_Log("FreeCam: camera thread up (build 38: experimental bodyguard group join)");
+    TW_Log("FreeCam: camera thread up (build 40: smoother playback and camera stability)");
 
     for (;;) {
         if (g_quit) break;
@@ -2164,6 +2208,7 @@ DWORD WINAPI Loop(LPVOID) {
         if (!CameraStillThere()) {
             if (++lost < 30) { Sleep(1); continue; }
             TW_Log("FreeCam: the camera object is gone from %p, resolving again", g_cam.obj);
+            ClearPublishedView();
             g_projection = ProjectionOverride{}; // stale object: never restore into reused memory
             InterlockedExchange(&g_projectionStatus, 3);
             g_cam.obj = nullptr;
@@ -2247,6 +2292,7 @@ DWORD WINAPI Loop(LPVOID) {
         }
 
         if (got) {
+            PublishView();
             WriteProjectionFov(g_state.fov);
             InterlockedExchange(&g_fovTenths, static_cast<LONG>(g_state.fov * 10.0f + 0.5f));
             fc_mat view;
@@ -2287,6 +2333,7 @@ DWORD WINAPI Loop(LPVOID) {
                     TW_Log("FreeCam: the renderer never asked about %p in two seconds; picking another "
                            "camera", g_cam.obj);
                     g_banned = g_cam.obj;
+                    ClearPublishedView();
                     g_cam.obj = nullptr;
                     held = taken = 0;
                     Sleep(1);

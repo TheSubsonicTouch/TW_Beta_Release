@@ -262,9 +262,9 @@ int  fc_playing(const fc_state *st);
  * so pressing the key again simply plays it again from the start. */
 int  fc_play_step(fc_state *st, float dt, fc_mat *out);
 
-/* The pose the recorded path has `clock` seconds after its first keyframe: straight from
- * key to key along the clock, so the camera travels exactly as fast as it was flown, and
- * the yaw unwound along the path so a pair that crosses +-180 degrees turns the short way.
+/* The pose the recorded path has `clock` seconds after its first keyframe: a
+ * shape-preserving smooth curve through the keys at their recorded times, with
+ * yaw unwound so a pair that crosses +-180 degrees turns the short way.
  * `clock` >= the path's duration gives the last keyframe. A path whose recorded times are
  * unusable (two keys in one instant, or out of order) is played with its keys spaced
  * evenly, so it always plays rather than finishing in a millisecond. Returns 1 when it
