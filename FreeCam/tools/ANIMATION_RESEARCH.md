@@ -77,3 +77,24 @@ To diagnose a particular failure, compare the exact chosen menu name, the
 on-screen action observed, and the `Animation:` lines from TW_MenuLog.txt.
 The current build does not log actual displayed clip, streaming state or node
 lifetime. Any fix needs in-game verification of those and Stop/control release.
+
+## Supplied in-game log: build 38
+
+The user's `TW_MenuLog-3.txt` shows the menu requested `LOC_Stand_Idle`,
+`PED_Dance_Loop_Male_01`, `LOC_Stand_Stretch_Neck`, `LOC_Stand_LookWatch`,
+`LOC_Stand_Tired1`, and others. `DancingIdle_03` was reported unavailable.
+`PED_Dance_Loop_Male_01` was marked "node resolved" and then the 8-second
+safety stop ran; this confirms neither the actual clip nor visual playback.
+The log has no node lifetime, actual sampled animation, streaming, or action
+priority information, and cannot distinguish override from fallback. The
+user reports the wrong animation and a split-second result.
+
+Static follow-up: `Creature::PlayAnimation` calls `0x3e3f90` with priority 0;
+the game's track-based path (`0x34558a` -> `0x3e4170`) uses a track-specific
+priority and holds game-managed safe pointers. The native request may thus be
+replaced by the action tree, but this remains a hypothesis. Both paths attach
+nodes; blindly reissuing them each frame, increasing priority without a known
+safe detach, or retaining a raw node across frames would risk memory leaks,
+corruption, or a stuck player. An actual fix still needs a verified update
+thread, asset-load/fallback check, and game-owned node cleanup; the supplied
+log alone cannot prove these.
