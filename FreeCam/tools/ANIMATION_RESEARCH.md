@@ -98,3 +98,19 @@ safe detach, or retaining a raw node across frames would risk memory leaks,
 corruption, or a stuck player. An actual fix still needs a verified update
 thread, asset-load/fallback check, and game-owned node cleanup; the supplied
 log alone cannot prove these.
+
+## Additional animation-task analysis
+
+For this executable, the animation task vtable at RVA `0x18fa048` contains
+start `0x3450e0`, update `0x347640`, and end `0x346950`. Update calls
+`0x3f0fd0` on its game-owned safe animation pointer and also updates its play
+rate through the node vtable at `+0x128` (`0x3e6c30` writes `node+0x128`).
+The task creates an `AnimationNode`, registers a safe pointer using
+`0x318300`, and attaches through `0x3e4170` with the track's priority.
+These observations do not establish a safe standalone replacement: the end
+routine is coupled to a real task, track and action context and must not be
+called with fabricated ones. A safe custom implementation must establish the
+game's update thread, lifetime and detach/cleanup semantics before an
+animation can be raised above the locomotion branch without trapping the
+player in the override. No playback implementation was changed as a result
+of this analysis.
