@@ -17,7 +17,7 @@ namespace tw {
 namespace game {
 namespace {
 
-volatile LONG g_blocked = 0;
+volatile LONG g_blocked = 0; // bit 0 camera, bit 1 animation
 char          g_status[256] = "not installed";
 volatile LONG g_installing = 0;
 int           g_iatCount = 0;
@@ -330,10 +330,14 @@ bool PatchGameImport(const char* dllName, const char* fnName, void* replacement,
 }  // namespace
 
 void InputBlockSetActive(bool on) {
-    InterlockedExchange(&g_blocked, on ? 1 : 0);
+    if (on) InterlockedOr(&g_blocked, 1); else InterlockedAnd(&g_blocked, ~1L);
 }
 
 bool InputBlockActive() { return g_blocked != 0; }
+bool InputBlockCameraActive() { return (g_blocked & 1) != 0; }
+void InputBlockAnimationSetActive(bool on) {
+    if (on) InterlockedOr(&g_blocked, 2); else InterlockedAnd(&g_blocked, ~2L);
+}
 
 bool InputBlockSwallowMessage(UINT msg) {
     if (!g_blocked) return false;
@@ -384,7 +388,7 @@ void InputBlockInstall(HINSTANCE hinst) {
     }
 
     int vts = 0;
-    g_blocked = 0;      // the probe must see a real keyboard
+    // Preserve existing owners: the probe reads its own device directly.
     if (ProbeKeyboard(false, hinst)) ++vts;
     if (ProbeKeyboard(true, hinst)) ++vts;
 

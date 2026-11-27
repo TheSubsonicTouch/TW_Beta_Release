@@ -1860,6 +1860,25 @@ void testWardrobeProfile() {
           "a profile with no player is left alone");
 }
 
+void testPlayerAnimationMenu() {
+    tw::Menu menu; tw::DebugHooks hooks; std::string played; int stopped = 0;
+    hooks.animations = {"LOC_Stand_Idle", "LOC_Stand_LookWatch"};
+    hooks.playAnimation = [&played](const std::string& name) { played = name; return "queued"; };
+    hooks.stopAnimation = [&stopped]() { ++stopped; return std::string("stop queued"); };
+    tw::buildDebugMenu(menu, hooks); menu.setVisible(true);
+    check(hasHeader(menu, "PLAYER ANIMATION"), "player animation section visible");
+    check(hasLabel(menu, "Animation") && hasLabel(menu, "Play animation") &&
+          hasLabel(menu, "Stop animation (F10)"), "animation choice and play/stop visible");
+    selectLabel(menu, "Animation"); menu.handleKey(tw::Key::Right);
+    check(played.empty(), "browsing animation does not play");
+    selectLabel(menu, "Play animation"); menu.handleKey(tw::Key::Select);
+    check(played == "LOC_Stand_LookWatch", "play uses selected animation");
+    selectLabel(menu, "Stop animation (F10)"); menu.handleKey(tw::Key::Select);
+    check(stopped == 1 && menu.status() == "stop queued", "stop invokes the hook");
+    tw::Menu bare; tw::DebugHooks noHooks; tw::buildDebugMenu(bare, noHooks);
+    check(!hasHeader(bare, "PLAYER ANIMATION"), "no unsupported animation section");
+}
+
 }  // namespace
 
 int main() {
@@ -1875,6 +1894,7 @@ int main() {
     testSkyOverride();
     testHologram();
     testCameraModes();
+    testPlayerAnimationMenu();
     testSectionJump();
     testMissingHooksStillListed();
     testMenuStyle();

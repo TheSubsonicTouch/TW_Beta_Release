@@ -30,6 +30,8 @@ namespace game {
 // time the answer changes, and it does nothing when it is already in that state.
 void InputBlockSetActive(bool on);
 bool InputBlockActive();
+bool InputBlockCameraActive();
+void InputBlockAnimationSetActive(bool on);
 
 // True when this window message must not reach the game. Called from the window
 // procedure after ImGui has had its look at the message.

@@ -55,6 +55,8 @@ START_HERE = "\r\n".join([
     "   V                 noclip (experimental: collision pass-through not verified)",
     "   F10               panic: camera back, everything off",
     "   CAMERA FOV        experimental 20-120 degree slider; L records FOV, J plays",
+    "   PLAYER ANIMATION  experimental selection / play / stop, F10 or 8s releases",
+    "                     test in-world; not all animation names are available",
     "   APPEARANCE        background, presets, accent / panel colours and text size",
     "",
     "   SPAWN's model list starts with the rival triads - 18K, Sun On Yee, Water Street,",

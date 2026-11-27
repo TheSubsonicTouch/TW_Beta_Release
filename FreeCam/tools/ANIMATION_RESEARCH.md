@@ -1,7 +1,8 @@
 # Player animation selector: research, not an implementation
 
-The debug menu does **not** yet have a player animation selector. No new DLL was
-built for this investigation. The following are static findings in the 64-bit
+Build 36 adds an experimental menu selector using a subset of these findings.
+Playback, interruption, thread safety, and individual clips remain unverified
+in game. The following are static findings in the 64-bit
 TriadWars.exe with SHA-256
 `6bd58dbdea8f8acb4d76c24eccff77c14cdd8652408f25c38f7ab8bcb832cf7b`.
 Other executables must not use these RVAs without independent verification.
@@ -35,7 +36,7 @@ must not be copied into Triad Wars. The reference character action-node data
 at https://github.com/SDmodding/Files is for Sleeping Dogs, and its bank names
 are not proof that individual player animations exist in this game.
 
-## Blockers before shipping
+## Remaining verification
 
 1. Identify a reliable simulation/update-thread execution point. The current
    spawner's worker thread has allocator setup but does not prove it is safe to

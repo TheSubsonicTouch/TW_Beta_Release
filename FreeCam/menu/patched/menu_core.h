@@ -282,6 +282,11 @@ struct DebugHooks {
     std::function<std::string(float)> setFov;
     std::function<float()> fov;
 
+    // Experimental player animation selector (independent of the camera).
+    std::vector<std::string> animations;
+    std::function<std::string(const std::string&)> playAnimation;
+    std::function<std::string()> stopAnimation;
+
     // The recorded path. "Record" takes the camera's current pose, "play" flies the path
     // back over the time it was recorded, and "clear" forgets it. The speeds are the same
     // ladder the left and right arrows walk.

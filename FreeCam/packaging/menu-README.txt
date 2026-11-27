@@ -104,6 +104,20 @@ game carries on from its own camera and not from where you flew to.
 WHAT CHANGED IN THIS BUILD
 --------------------------
 
+  - Build 36: experimental PLAYER ANIMATION section. Enter the world, select
+    a name, then press Play animation. The player input is held while the
+    request runs. Stop animation or F10 releases that hold; it also releases
+    after 8 seconds or a player/rig change. Stop asks the engine for its idle
+    animation; it is not proven to interrupt every action. Camera remains
+    optional and noclip must be off. Free-camera input blocking remains in
+    force if the camera is flying.
+    The selectable names besides LOC_Stand_Idle are candidates from Sleeping
+    Dogs data, not verified Triad Wars animations. A missing name is refused.
+    Even an accepted request may not be visible, because animation banks,
+    action-tree control, playback and the Present thread are untested in game.
+    If you see problems, restore the previous dinput8.dll and send the
+    Animation: lines from TW_MenuLog.txt.
+
   - Build 35 (experimental FOV): CAMERA > Free camera FOV (degrees) sets the
     vertical field of view from 20 to 120 degrees while the free camera is on.
     Set a value before each L keyframe; J interpolates FOV with the recorded

@@ -667,6 +667,28 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
         menu.addItem(fovStatus);
     }
 
+    if (hooks.playAnimation && hooks.stopAnimation && !hooks.animations.empty()) {
+        header("PLAYER ANIMATION");
+        MenuItem choice = makeSelector("Animation", hooks.animations,
+            [&menu](const std::string& name) { menu.setStatus("Animation selected: " + name); return std::string(); });
+        choice.applyOnChange = true;
+        menu.addItem(choice);
+        MenuItem play; play.label = "Play animation"; play.kind = ItemKind::Action;
+        play.onAction = [&menu, fn = hooks.playAnimation]() {
+            const MenuItem* row = menu.item("Animation");
+            if (!row || row->options.empty() || row->optionIndex >= row->options.size()) {
+                menu.setStatus("Animation: no selection"); return;
+            }
+            menu.setStatus(fn(row->options[row->optionIndex]));
+        };
+        menu.addItem(play);
+        MenuItem stop; stop.label = "Stop animation (F10)"; stop.kind = ItemKind::Action;
+        stop.onAction = [&menu, fn = hooks.stopAnimation]() { menu.setStatus(fn()); };
+        menu.addItem(stop);
+        MenuItem status; status.label = "Animation status"; status.kind = ItemKind::Info;
+        status.text = "idle"; menu.addItem(status);
+    }
+
     // ---- Spawn -----------------------------------------------------------
     // The section is always here, even in a build whose spawner did not come up. A missing
     // entry looks like a feature that was never built; an entry that says why it cannot

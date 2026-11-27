@@ -23,6 +23,7 @@
 #include "../game_hooks.h"
 #include "../menu_core.h"
 #include "freecam_game.h"
+#include "freecam_animation.h"
 #include "freecam_hologram.h"
 #include "freecam_noclip.h"
 #include "freecam_spawn.h"
@@ -194,6 +195,8 @@ enum JobKind {
     JobWeatherWetness,
     JobWeatherInterval,
     JobWeatherLock,
+    JobAnimationPlay,
+    JobAnimationStop,
 };
 
 struct Job {
@@ -241,6 +244,12 @@ void runJob(const Job& j) {
         break;
     case JobWeatherLock:
         g_menu.setStatus(tw::game::WeatherSetLocked(j.flag));
+        break;
+    case JobAnimationPlay:
+        g_menu.setStatus(tw::game::AnimationPlay(j.text));
+        break;
+    case JobAnimationStop:
+        g_menu.setStatus(tw::game::AnimationStop());
         break;
     }
 }
@@ -1191,6 +1200,7 @@ HRESULT STDMETHODCALLTYPE hkPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
         // the camera, spawn the hotkey ped and toggle noclip.
         tw::game::FreeCamSetMenuOpen(g_menu.visible());
         drainJobs();   // run queued actions on the game thread, then show results
+        tw::game::AnimationTick();
         // The sky override is a per-frame job rather than a queued one: the game picks its
         // own sky whenever it likes, so the chosen variant is asked for again every frame
         // it moves. The colour needs no tick - it is drawn with the menu's own frame.
@@ -1362,7 +1372,10 @@ void buildMenu() {
     hooks.sky = &tw::game::Sky();
     hooks.skyVariants = tw::game::SkyVariantNames();
     hooks.skyState = []() { return tw::game::SkyStateLine(); };
-    hooks.setFreeCam = [](bool on) { return tw::game::FreeCamSetActive(on); };
+    hooks.setFreeCam = [](bool on) {
+        if (!on) tw::game::AnimationStop();
+        return tw::game::FreeCamSetActive(on);
+    };
     hooks.setLevel = [](const std::string& t, int l) {
         pushJob(Job{JobLevel, t, static_cast<float>(l), false});
         return std::string("Level: queued");
@@ -1603,6 +1616,15 @@ void buildMenu() {
         return std::string(buf);
     };
     hooks.flySpeed = []() { return tw::game::FreeCamSpeed(); };
+    hooks.animations = tw::game::AnimationNames();
+    hooks.playAnimation = [](const std::string& name) {
+        Job j; j.kind = JobAnimationPlay; j.text = name; pushJob(j);
+        return std::string("Animation: request queued");
+    };
+    hooks.stopAnimation = []() {
+        Job j; j.kind = JobAnimationStop; pushJob(j);
+        return std::string("Animation: stop queued");
+    };
     hooks.setFov = [](float degrees) {
         if (tw::game::FreeCamPlaying()) return std::string("FOV: stop playback before editing");
         tw::game::FreeCamRequestAction(tw::game::kFreeCamSetFov, static_cast<int>(degrees + 0.5f));
@@ -1651,6 +1673,7 @@ void buildMenu() {
         g_menu.setToggled("Freeze camera (O)", tw::game::FreeCamFrozen());
         g_menu.setToggled("Follow player (P)", tw::game::FreeCamFollowing());
         g_menu.setToggled("Look at player (P)", tw::game::FreeCamLookingAt());
+        g_menu.setInfo("Animation status", tw::game::AnimationStatus());
         g_menu.setInfo("FOV projection", tw::game::FreeCamFovStatus());
         const bool playingFov = tw::game::FreeCamPlaying();
         static bool wasPlayingFov = false;

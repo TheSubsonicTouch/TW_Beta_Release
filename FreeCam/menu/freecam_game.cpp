@@ -2036,7 +2036,7 @@ DWORD WINAPI Loop(LPVOID) {
 
     // The 1 ms timer is raised in StartFlying and lowered in StopFlying: a thread that is
     // only alive so the menu can spawn something must not hold the system timer down.
-    TW_Log("FreeCam: camera thread up (build 35: experimental camera FOV and FOV keyframes, custom menu colours)");
+    TW_Log("FreeCam: camera thread up (build 36: experimental player animation selector and play/stop)");
 
     for (;;) {
         if (g_quit) break;
@@ -2197,7 +2197,7 @@ DWORD WINAPI Loop(LPVOID) {
 
         // The player only keeps control while the camera is frozen (O) or following (P).
         const bool blockNow = g_live && !PlayerHasControl();
-        if (blockNow != (tw::game::InputBlockActive() ? true : false)) {
+        if (blockNow != (tw::game::InputBlockCameraActive() ? true : false)) {
             tw::game::InputBlockSetActive(blockNow);
             TW_Log("FreeCam: player controls %s (%s)", blockNow ? "held back" : "given back",
                    PlayerHasControl() ? (g_playerFree ? "U freed the player" :
