@@ -23,6 +23,8 @@ Everything in this folder goes into the folder that has TriadWars.exe in it.
    V                 noclip (experimental: collision pass-through not verified)
    F10               panic: camera back, everything off
    CAMERA FOV        experimental 20-120 degree slider; L records FOV, J plays
+   BODYGUARD         experimental random triad / native group join under SPAWN
+                     follow/combat unverified; weapon sync not implemented
    PLAYER ANIMATION  experimental selection / play / stop, F10 or 8s releases
                      test in-world; not all animation names are available
    APPEARANCE        background, presets, accent / panel colours and text size

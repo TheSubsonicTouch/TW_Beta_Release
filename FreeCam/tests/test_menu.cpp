@@ -1861,6 +1861,17 @@ void testWardrobeProfile() {
           "a profile with no player is left alone");
 }
 
+void testBodyguardMenu() {
+    tw::Menu menu; tw::DebugHooks hooks; int requests = 0;
+    hooks.spawnBodyguard = [&requests]() { ++requests; return std::string("bodyguard queued"); };
+    tw::buildDebugMenu(menu, hooks); menu.setVisible(true);
+    check(hasLabel(menu, "Spawn bodyguard (experimental)"), "bodyguard action visible");
+    check(hasLabelText(menu, "Bodyguard limitations", "Follow/combat unverified; weapon sync unavailable"),
+          "bodyguard limits visible");
+    selectLabel(menu, "Spawn bodyguard (experimental)"); menu.handleKey(tw::Key::Select);
+    check(requests == 1 && menu.status() == "bodyguard queued", "bodyguard invokes spawn hook");
+}
+
 void testPlayerAnimationMenu() {
     check(tw::game::kAnimationCyclicMode == 1, "animation uses the game wrapper cyclic play mode");
     tw::Menu menu; tw::DebugHooks hooks; std::string played; int stopped = 0;
@@ -1897,6 +1908,7 @@ int main() {
     testHologram();
     testCameraModes();
     testPlayerAnimationMenu();
+    testBodyguardMenu();
     testSectionJump();
     testMissingHooksStillListed();
     testMenuStyle();

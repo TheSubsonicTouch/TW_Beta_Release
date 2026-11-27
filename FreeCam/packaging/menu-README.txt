@@ -104,6 +104,15 @@ game carries on from its own camera and not from where you flew to.
 WHAT CHANGED IN THIS BUILD
 --------------------------
 
+  - Build 38: SPAWN > Spawn bodyguard (experimental) selects a random triad
+    prefab, attempts to match the player faction, and asks the native group
+    system to join it to the player using the GroupOf2 formation, if available.
+    The Spawner status and TW_MenuLog.txt report whether the request was
+    accepted. An accepted join is not proof of following or combat protection;
+    vehicles, streaming, death and long-distance behavior are untested. The NPC
+    can remain in the world even if join fails. Weapon synchronization and a
+    dismissal command are NOT implemented. Back up the old DLL before testing.
+
   - Build 37: animation requests use the game wrapper's cyclic mode rather
     than normal mode. This may fix clips ending immediately; it is not yet
     verified in game and the game action tree may still interrupt playback.

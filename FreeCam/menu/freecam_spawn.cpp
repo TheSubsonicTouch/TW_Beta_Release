@@ -365,6 +365,7 @@ std::vector<std::string> Props() {
 struct Request {
     std::string model;
     bool hostile = false;
+    bool bodyguard = false;
     float metres = 3.0f;       // how far in front; 0 puts the NPC where the player stands
     ULONGLONG firstTry = 0;    // when it was asked for, for the retry deadline
     ULONGLONG lastTry = 0;     // when it was last attempted, for the gap between attempts
@@ -460,7 +461,42 @@ static bool CallSpawnChain(const char *name, const fc_mat &spot, Outcome *out) {
 bool g_blocked = false;
 uint32_t g_blockedCode = 0;
 
-std::string DoSpawn(const std::string &model, bool hostile, float metres, bool *retry) {
+// Experimental group-follow path: join_group's native target. The profile UID is
+// default-formation-GroupOf2 from Sleeping Dogs reference data, looked up in the
+// actual game's formation tree. No NPC pointer is retained after this call.
+constexpr uintptr_t kGroupJoin = 0x3a37b0, kFormationTree = 0x2592370;
+constexpr uintptr_t kGroupLookup = 0x1a63e0, kGroupComponent = 0x396880;
+constexpr uint32_t kGroupOf2 = 0x07f92e1d;
+static int BodyguardJoin(void* npc) {
+    __try {
+        const uintptr_t base = Base();
+        const unsigned char joinBytes[] = {0x48,0x89,0x5c,0x24,0x10,0x57,0x48,0x83,0xec,0x20};
+        const unsigned char findBytes[] = {0x4c,0x8d,0x49,0x20,0x48,0x8b,0xc1,0x49,0x3b,0xc9};
+        const unsigned char componentBytes[] = {0x48,0x83,0xec,0x28,0x48,0x85,0xc9};
+        if (!base || !Readable((void*)(base+kGroupJoin),sizeof joinBytes) ||
+            memcmp((void*)(base+kGroupJoin),joinBytes,sizeof joinBytes) ||
+            !Readable((void*)(base+kGroupLookup),sizeof findBytes) ||
+            memcmp((void*)(base+kGroupLookup),findBytes,sizeof findBytes) ||
+            !Readable((void*)(base+kGroupComponent),sizeof componentBytes) ||
+            memcmp((void*)(base+kGroupComponent),componentBytes,sizeof componentBytes) ||
+            !Readable((void*)(base+kFormationTree),0x28) ||
+            !Readable((void*)(base+kPlayerGlobal),8)) return -1;
+        void* player = *reinterpret_cast<void**>(base+kPlayerGlobal);
+        if (!LooksLikeEntity(player) || !LooksLikeEntity(npc)) return -2;
+        // Native JoinGroup expects (leader, follower, formation profile).
+        using Find = void* (*)(void*, uint32_t);
+        void* profile = At<Find>(kGroupLookup)((void*)(base+kFormationTree),kGroupOf2);
+        if (!Readable(profile, 0x3a8)) return -3;
+        using Component = void* (*)(void*);
+        void* pc = At<Component>(kGroupComponent)(player);
+        void* nc = At<Component>(kGroupComponent)(npc);
+        if (!Readable(pc,0x118) || !Readable(nc,0x118)) return -4;
+        using Join = bool (*)(void*,void*,void*);
+        return At<Join>(kGroupJoin)(player,npc,profile) ? 1 : 0;
+    } __except(EXCEPTION_EXECUTE_HANDLER) { return -5; }
+}
+
+std::string DoSpawn(const std::string &model, bool hostile, float metres, bool *retry, bool bodyguard = false) {
     if (retry) *retry = false;
     if (model.empty()) return "Spawn failed: no model selected";
     if (g_blocked) {
@@ -471,6 +507,13 @@ std::string DoSpawn(const std::string &model, bool hostile, float metres, bool *
         return buf;
     }
 
+    if (bodyguard) {
+        int faction = 0;
+        if (!PlayerFaction(&faction)) {
+            if (retry) *retry = true;
+            return "Bodyguard: waiting for the player's faction";
+        }
+    }
     fc_mat player, spot;
     if (!PlayerTransform(&player)) {
         if (retry) *retry = true;
@@ -586,6 +629,19 @@ std::string DoSpawn(const std::string &model, bool hostile, float metres, bool *
                npcFaction);
     }
 
+    if (bodyguard) {
+        if (!havePlayer || npcFaction != playerFaction) {
+            TW_Log("Bodyguard: spawned NPC but faction could not be matched; no group join");
+            return "Bodyguard: spawned but faction could not be matched; no follow";
+        }
+        const int result = BodyguardJoin(npc);
+        TW_Log("Bodyguard: '%s' group join result %d (1 = accepted, not proof of following)",
+               model.c_str(), result);
+        if (result == 1) return "Bodyguard: group join accepted (experimental)";
+        char message[120];
+        std::snprintf(message, sizeof message, "Bodyguard: NPC spawned, group join failed (%d)", result);
+        return message;
+    }
     return Describe(hostile, model, npcFaction, playerFaction, factionSet, note.c_str());
 }
 
@@ -1109,6 +1165,7 @@ void SpawnRequestAt(const std::string &model, bool hostile, float metres) {
     Lock();
     g_request.model = model;
     g_request.hostile = hostile;
+    g_request.bodyguard = false;
     g_request.metres = metres;
     g_request.firstTry = GetTickCount64();
     g_request.lastTry = 0;
@@ -1118,6 +1175,30 @@ void SpawnRequestAt(const std::string &model, bool hostile, float metres) {
     TW_Log("Spawn: asked for '%s' (%s, %.0f m), the worker thread %s", model.c_str(),
            hostile ? "hostile" : "friendly", static_cast<double>(metres),
            thread ? "is up" : "is NOT up");
+}
+
+std::string BodyguardRequest() {
+    // These are triad combat prefabs, not arbitrary pedestrians. Availability varies.
+    static const char* const models[] = {
+        "object-physical-character-Thug_18k_brawler", "object-physical-character-Thug_18k_grap",
+        "object-physical-character-Thug_18k_quick", "object-physical-character-Thug_18k_striker",
+        "object-physical-character-Thug_Soy_brawler", "object-physical-character-Thug_Soy_grap",
+        "object-physical-character-Thug_Soy_quick", "object-physical-character-Thug_Soy_striker"
+    };
+    if (!SpawnPlayerReady()) return "Bodyguard: enter the world first";
+    if (SpawnBlocked()) return "Bodyguard: spawner blocked; press R to reset";
+    if (!FreeCamEnsureThread()) return "Bodyguard: could not start spawn worker";
+    // Windows RNG is not needed here: variety, not secrecy. Worker accepts one request.
+    static unsigned sequence = 0;
+    const unsigned index = (GetTickCount() ^ (GetCurrentProcessId() * 2654435761u) ^ ++sequence * 2246822519u) % (sizeof(models)/sizeof(models[0]));
+    Lock();
+    if (g_pending) { Unlock(); return "Bodyguard: another spawn is already pending"; }
+    g_request.model = models[index]; g_request.hostile = false; g_request.bodyguard = true;
+    g_request.metres = 3.0f; g_request.firstTry = GetTickCount64();
+    g_request.lastTry = 0; g_request.tries = 0; g_pending = true;
+    Unlock();
+    TW_Log("Bodyguard: random triad %s queued", models[index]);
+    return "Bodyguard: queued; check spawn status";
 }
 
 bool SpawnSpot(float metres, float out[16]) {
@@ -1153,7 +1234,7 @@ bool SpawnPump() {
     Unlock();
 
     bool retry = false;
-    const std::string status = DoSpawn(request.model, request.hostile, request.metres, &retry);
+    const std::string status = DoSpawn(request.model, request.hostile, request.metres, &retry, request.bodyguard);
 
     const bool waiting = retry && (now - request.firstTry) < kRetryForMs;
     Lock();

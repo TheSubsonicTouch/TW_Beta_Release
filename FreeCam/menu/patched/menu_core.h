@@ -322,6 +322,7 @@ struct DebugHooks {
     std::vector<std::string> pedNames;          // "Ped model (list)"; empty: no list
     std::string pedDefault;                     // what the name field starts with
     std::function<std::string(const std::string&)> spawnPed;
+    std::function<std::string()> spawnBodyguard;
     // Which side the spawned NPC is on. H flips the same flag in game, so the entry is kept
     // in step by syncState rather than being trusted to remember.
     std::function<std::string(bool)> setSpawnHostile;

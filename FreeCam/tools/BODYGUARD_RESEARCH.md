@@ -1,4 +1,8 @@
-# Bodyguard investigation (not implemented)
+# Bodyguard investigation (experimental partial implementation)
+
+Build 38 attempts a random-triad spawn, faction match, and native group join.
+Weapon synchronization and dismissal are not implemented; following, combat,
+and join execution are unverified in-game. The NPC can remain if joining fails.
 
 Static analysis of TriadWars.exe SHA-256
 `6bd58dbdea8f8acb4d76c24eccff77c14cdd8652408f25c38f7ab8bcb832cf7b`.
@@ -25,8 +29,10 @@ function rejects a null third argument and gets group-related components from
 both objects using `0x396880`. It calls `0x3a3730` or (after removing an
 existing relationship) `0x3a3fe0`.
 
-Important unknowns: argument order (leader vs follower), a valid group/formation
-property symbol, whether the spawned NPC and player have the required
+The Sleeping Dogs DE SDK names the arguments leader, follower, profile; its
+reference manifest lists `default-formation-GroupOf2` (UID `0x07f92e1d`).
+Build 38 checks the Triad Wars live formation tree for that UID before joining.
+Still unverified: whether this profile is loaded and appropriate, whether the spawned NPC and player have the required
 components, thread affinity, and how to maintain and release a safe reference
 across streaming, death, world transitions and respawns. Following on foot,
 teleportation, vehicles, combat and hostility to enemies are unverified.
@@ -60,5 +66,5 @@ not been established.
    synchronize state changes without duplicating or leaking weapons.
 4. Verify friendly and enemy relations and protection in combat, plus on-foot,
    vehicles, long distances, transitions, death and respawn in the actual game.
-5. Only then expose the feature in the menu. Do not label a random friendly
-   spawn as a bodyguard while these behaviors are missing.
+5. Validate the explicitly experimental menu entry before claiming a working
+   bodyguard; it currently reports its missing features.

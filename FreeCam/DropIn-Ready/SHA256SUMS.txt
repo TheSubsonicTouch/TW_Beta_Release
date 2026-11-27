@@ -3,5 +3,5 @@ Check one with:  certutil -hashfile dinput8.dll SHA256
 or in PowerShell: Get-FileHash -Algorithm SHA256 <file>
 
 3d3b282c46d40be2c15bdbf0bbdc9708c16774a34de0dc5042772d48d9d6c956  START-HERE.txt
-983e7992d2982649a1e047c358ed0a6291d3bf250a104d10f469be2634241cf4  dinput8.dll
-0500631e5a48963463261bc02d42c49c4f3e3685fd91fffa5f80adfecd4e342f  README.txt
+b0d6ae53c9bdb128a22978ee52d30fc56d5f7f4501cc88a311a180c98d025c25  dinput8.dll
+7957c57c0694b518650a4783faa90137a73c22651067d028ced6ed1290236128  README.txt

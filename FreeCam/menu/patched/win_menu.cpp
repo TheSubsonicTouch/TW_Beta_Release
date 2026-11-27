@@ -1422,6 +1422,7 @@ void buildMenu() {
         hooks.pedNames = peds;
         if (!peds.empty()) hooks.pedDefault = peds.front();
     }
+    hooks.spawnBodyguard = []() { return tw::game::BodyguardRequest(); };
     hooks.spawnPed = [](const std::string& model) {
         // Spawning sets the hotkey model as well, so B spawns what the menu just did.
         tw::game::SpawnSelectByName(model);

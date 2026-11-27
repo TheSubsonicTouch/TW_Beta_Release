@@ -701,6 +701,15 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
     // FreeCam.npc.txt).
     header("SPAWN");
 
+    if (hooks.spawnBodyguard) {
+        MenuItem guard; guard.label = "Spawn bodyguard (experimental)"; guard.kind = ItemKind::Action;
+        guard.onAction = [&menu, fn = hooks.spawnBodyguard]() { menu.setStatus(fn()); };
+        menu.addItem(guard);
+        MenuItem info; info.label = "Bodyguard limitations"; info.kind = ItemKind::Info;
+        info.text = "Follow/combat unverified; weapon sync unavailable";
+        menu.addItem(info);
+    }
+
     if (hooks.spawnPed) {
         auto spawnPedFn = hooks.spawnPed;
 

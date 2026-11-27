@@ -82,6 +82,8 @@ bool SpawnBlocked();
 // the camera thread (see SpawnPump), which is the only thread that has the game's
 // per-thread allocator. `model` empty means "the selected model".
 void SpawnRequest(const std::string& model, bool hostile);
+// Experimental: spawn a random triad and request native group-follow.
+std::string BodyguardRequest();
 
 // The same, with the distance chosen: 3 is the normal "in front of you", 0 puts the NPC
 // where the player is standing (the fallback the spawner uses by itself when the spot in
