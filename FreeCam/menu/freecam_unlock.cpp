@@ -225,6 +225,7 @@ std::string UnlockEventsAndActivities(bool content) {
         status += " - LocalServer/state.py is older than this menu, so the jobs stay"
                   " closed until it is updated";
 
+    status += " | story missions not confirmed";
     TW_Log("UnlockEvents: %s (%d file(s) edited, board reset %d)", status.c_str(), edited,
            total.board ? 1 : 0);
     return status;

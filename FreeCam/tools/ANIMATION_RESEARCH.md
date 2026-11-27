@@ -114,3 +114,13 @@ game's update thread, lifetime and detach/cleanup semantics before an
 animation can be raised above the locomotion branch without trapping the
 player in the override. No playback implementation was changed as a result
 of this analysis.
+
+## Build 39 experiment
+
+Playback remains the same one-shot cyclic `0x3e3d30` path. Input is held for
+one second before the request so existing movement input can settle. This does
+not cancel the action tree, establish that the selected clip streams, or prove
+visible playback. Stop/F10 can cancel the pending request; the eight-second
+safety limit starts when the request is made. Rig changes and errors release
+the animation's input hold. No animation node is retained or inserted per tick.
+In-game testing is required, including action interruptions and Stop.

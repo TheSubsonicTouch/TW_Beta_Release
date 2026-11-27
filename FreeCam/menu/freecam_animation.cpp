@@ -24,9 +24,13 @@ constexpr uintptr_t kPlayer = 0x23f25f8, kSymbols = 0x1b8300;
 constexpr uintptr_t kAnimComponent = 0x5b0870, kPlay = 0x3e3d30;
 constexpr uintptr_t kAnimDatabase = 0x25a1320, kTreeFind = 0x1a63e0;
 constexpr ULONGLONG kTimeoutMs = 8000;
+// Give movement inputs time to settle before the existing one-shot play call.
+// This does not cancel scripted/combat actions or guarantee the clip wins the blend.
+constexpr ULONGLONG kSettleMs = 1000;
 uintptr_t g_owner = 0, g_creature = 0;
-ULONGLONG g_deadline = 0;
-bool g_running = false, g_f10 = false, g_faulted = false;
+ULONGLONG g_deadline = 0, g_playAt = 0;
+bool g_running = false, g_pending = false, g_f10 = false, g_faulted = false;
+std::string g_name;
 char g_status[100] = "idle";
 
 uintptr_t base() { return reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)); }
@@ -95,7 +99,8 @@ int request(uintptr_t creature, const char* name) {
     } __except(EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
 void releaseControls() {
-    InputBlockAnimationSetActive(false); g_running = false; g_deadline = 0;
+    InputBlockAnimationSetActive(false); g_running = false; g_pending = false;
+    g_deadline = g_playAt = 0; g_name.clear();
 }
 }
 std::vector<std::string> AnimationNames() { return std::vector<std::string>(kNames, kNames + sizeof(kNames)/sizeof(kNames[0])); }
@@ -106,29 +111,26 @@ std::string AnimationPlay(const std::string& name) {
     if (!verified()) return "Animation: executable does not match researched build";
     uintptr_t p = 0, c = 0;
     if (!playerCreature(&p,&c)) return "Animation: enter the world and wait for player rig";
-    if (!EnsureThreadAllocator()) return "Animation: game allocator unavailable on this thread";
     if (!InputBlockReady()) InputBlockInstall(GetModuleHandleW(nullptr));
     if (!InputBlockReady()) return "Animation: input hold unavailable; no animation requested";
+    // Hold first, then issue the same native request on a later tick, once movement
+    // input has had time to clear. Do not repeatedly allocate animation nodes.
+    g_name = name;
+    g_owner = p; g_creature = c; g_running = true; g_pending = true;
+    g_playAt = GetTickCount64() + kSettleMs;
+    g_deadline = g_playAt + kTimeoutMs;
     InputBlockAnimationSetActive(true);
-    const int result = request(c,name.c_str());
-    if (result != 1) {
-        if (result < 0) g_faulted = true;
-        releaseControls();
-        std::snprintf(g_status,sizeof g_status,"%s",result < 0 ? "request faulted" : "animation not available");
-        TW_Log("Animation: %s for %s",g_status,name.c_str());
-        return std::string("Animation: ")+g_status;
-    }
-    g_owner=p; g_creature=c; g_running=true; g_deadline=GetTickCount64()+kTimeoutMs;
-    std::snprintf(g_status,sizeof g_status,"requested (8s safety limit)");
-    TW_Log("Animation: requested %s; node resolved, visual playback not verified",name.c_str());
-    return "Animation loop requested: "+name+" (F10 stops; 8s limit)";
+    std::snprintf(g_status,sizeof g_status,"waiting for input to settle (F10 stops)");
+    TW_Log("Animation: queued %s; waiting for input to settle", name.c_str());
+    return "Animation queued: "+name+" (F10 stops; 8s limit after request)";
 }
 std::string AnimationStop() {
     bool was = g_running;
+    bool played = was && !g_pending;
     // Releasing controls is unconditional, even if player or rig vanished.
     releaseControls();
     uintptr_t p=0,c=0;
-    if (was && verified() && playerCreature(&p,&c) && p==g_owner && c==g_creature) {
+    if (played && verified() && playerCreature(&p,&c) && p==g_owner && c==g_creature) {
         // Blend back to the engine's fallback idle; never reuse a possibly freed node.
         int result=request(c,"LOC_Stand_Idle");
         TW_Log("Animation: stop requested, fallback idle result %d",result);
@@ -142,8 +144,26 @@ void AnimationTick() {
     bool edge = key && !g_f10; g_f10=key;
     if (!g_running) return;
     uintptr_t p=0,c=0;
-    if (edge || NoclipActive() || GetTickCount64() >= g_deadline || !playerCreature(&p,&c) || p!=g_owner || c!=g_creature)
+    const ULONGLONG now = GetTickCount64();
+    if (edge || NoclipActive() || now >= g_deadline || !playerCreature(&p,&c) || p!=g_owner || c!=g_creature) {
         AnimationStop();
+        return;
+    }
+    if (!g_pending || now < g_playAt) return;
+    g_pending = false; // exactly one attempt; Stop never reuses the node
+    int result = EnsureThreadAllocator() ? request(c,g_name.c_str()) : -1;
+    if (result != 1) {
+        if (result < 0) g_faulted = true;
+        TW_Log("Animation: %s for %s; controls released",
+               result < 0 ? "request faulted or allocator unavailable" : "animation not available",g_name.c_str());
+        releaseControls();
+        g_owner=g_creature=0;
+        std::snprintf(g_status,sizeof g_status,"%s; controls released",result < 0 ? "request failed" : "animation not available");
+        return;
+    }
+    g_deadline = now + kTimeoutMs;
+    TW_Log("Animation: requested %s after input settle; visual playback not verified",g_name.c_str());
+    std::snprintf(g_status,sizeof g_status,"requested (8s safety limit)");
 }
 const char* AnimationStatus() { return g_status; }
 } }
