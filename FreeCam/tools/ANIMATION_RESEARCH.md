@@ -2,9 +2,11 @@
 
 Build 36 adds an experimental menu selector using a subset of these findings.
 Build 36 was reported to play briefly before stopping while controls remained
-held. Build 37 switches the play mode from 0 (normal) to 1 (cyclic), matching
-the game wrapper. Whether this resolves the report remains unverified; the
-action tree could still interrupt it. Thread safety and individual clips also
+held. Build 37 switched the play mode from 0 (normal) to 1 (cyclic), matching
+the game wrapper. The user reports that the animation still plays only a
+split second and is not the selected animation. Cyclic mode did not resolve
+the issue. The action tree could still interrupt it; the actual animation
+resource and bank may also differ from the requested name. Thread safety and individual clips also
 remain unverified. The following are static findings in the 64-bit
 TriadWars.exe with SHA-256
 `6bd58dbdea8f8acb4d76c24eccff77c14cdd8652408f25c38f7ab8bcb832cf7b`.
@@ -56,3 +58,22 @@ are not proof that individual player animations exist in this game.
 `check_animation_re.py` compares the researched executable hash and exact
 function-entry bytes. It only checks static landmarks; it does not execute the
 game or validate the function calls, thread-safety, names, or playback.
+
+## Follow-up investigation after the build 37 report
+
+The menu unit test verifies that Play receives the selected string, but not
+which animation the engine ultimately displays. The game's node constructor
+sets the requested name at `node+0x44`, and `0x3f0fd0` attempts to resolve
+that through `0x3e22a0`; the existing check of `node+0xc0` does not establish
+that the animation is streamed, visible, or remains in the active blend tree.
+`0x3e3d30` attaches the node at priority zero, whereas the game AnimationTask
+path at `0x34558a` can attach at a track-supplied priority and maintains node
+references. This is a plausible interference point, not proof that changing
+priority will fix playback. Repeatedly adding nodes or retaining raw node
+pointers without understanding cleanup risks leaks and use-after-free; do not
+ship that as a fix.
+
+To diagnose a particular failure, compare the exact chosen menu name, the
+on-screen action observed, and the `Animation:` lines from TW_MenuLog.txt.
+The current build does not log actual displayed clip, streaming state or node
+lifetime. Any fix needs in-game verification of those and Stop/control release.
