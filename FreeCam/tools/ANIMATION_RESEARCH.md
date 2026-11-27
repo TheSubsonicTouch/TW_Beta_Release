@@ -1,0 +1,54 @@
+# Player animation selector: research, not an implementation
+
+The debug menu does **not** yet have a player animation selector. No new DLL was
+built for this investigation. The following are static findings in the 64-bit
+TriadWars.exe with SHA-256
+`6bd58dbdea8f8acb4d76c24eccff77c14cdd8652408f25c38f7ab8bcb832cf7b`.
+Other executables must not use these RVAs without independent verification.
+
+## Candidate playback path
+
+- `0x5a4df0` appears to be `BaseAnimationComponent::PlayAnimation`:
+  it reads the creature pointer at component `+0x98`; if non-null it calls
+  `0x3e3d30` with the supplied symbol pointer, play mode 1 (cyclic), start
+  time from `xmm2`, end time from the game's `0x180aad8` constant, zero blend
+  and phase, and a stack-local result code. It returns the resulting node.
+- `0x3e3d30` allocates an animation node (`Creature.newActiveBranch`), calls
+  its constructor at `0x3d42b0`, and attaches it via `0x3e3f90`. This strongly
+  resembles Sleeping Dogs DE SDK's `Creature::PlayAnimation`, but the offsets
+  are **Triad Wars findings**, not copied Sleeping Dogs addresses.
+- `0x5b0870` loads `[simobject+0x68]`, then the pointer at `+0xa0` in that
+  array, and validates its type against the value at `0x22ed1a0`. The game's
+  animation task at `0x3451f5` chooses this accessor for character-tagged
+  simobjects and then uses the creature at component `+0x98`. Use bounds,
+  identity and lifetime checks before ever dereferencing this from a mod.
+- `0x1b8300` is a candidate uppercase symbol constructor; the game's own
+  `0x41d5e3` uses it before calling the candidate playback function. It is not
+  the case-sensitive hash helper `0x1b82a0` used by the spawner.
+- The executable contains `LOC_Stand_Idle` as an animation database fallback.
+  That is **not** proof of any other animation name or that an individual bank
+  is streamed on the player's creature.
+
+The DE SDK is useful for understanding terms and signatures, but it is a
+*different executable and build*: https://github.com/SDmodding/SDK. Its RVAs
+must not be copied into Triad Wars. The reference character action-node data
+at https://github.com/SDmodding/Files is for Sleeping Dogs, and its bank names
+are not proof that individual player animations exist in this game.
+
+## Blockers before shipping
+
+1. Identify a reliable simulation/update-thread execution point. The current
+   spawner's worker thread has allocator setup but does not prove it is safe to
+   alter the player's animation tree while game animation jobs are running.
+2. Discover animations actually loaded for the player's rig and banks, and
+   distinguish missing, unstreamed and fallback results. A non-null node does
+   not establish the requested animation was displayed.
+3. Determine ownership, interruption and cleanup of the returned animation
+   node, and how to stop/restore locomotion and player control without leaking,
+   fighting the action tree, or leaving the character stuck.
+4. Test in the world, including exiting the animation, combat, vehicles, death,
+   camera-off and F10. Unit/static checks cannot establish visual playback.
+
+`check_animation_re.py` compares the researched executable hash and exact
+function-entry bytes. It only checks static landmarks; it does not execute the
+game or validate the function calls, thread-safety, names, or playback.
