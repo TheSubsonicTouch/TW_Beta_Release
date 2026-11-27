@@ -89,7 +89,7 @@ int request(uintptr_t creature, const char* name) {
         if (!reinterpret_cast<Find>(b+kTreeFind)((void*)(db+0x58),symbol)) return 0;
         using Play = void* (*)(void*,const uint32_t*,int,float,float,float,bool,int*);
         int code = 0;
-        void* node = reinterpret_cast<Play>(b+kPlay)((void*)creature,&symbol,0,0.0f,-1.0f,0.0f,false,&code);
+        void* node = reinterpret_cast<Play>(b+kPlay)((void*)creature,&symbol,kAnimationCyclicMode,0.0f,-1.0f,0.0f,false,&code);
         if (!readable(node,0xc8) || !*reinterpret_cast<uintptr_t*>(static_cast<uint8_t*>(node)+0xc0) || code) return 0;
         return 1;
     } __except(EXCEPTION_EXECUTE_HANDLER) { return -1; }
@@ -121,7 +121,7 @@ std::string AnimationPlay(const std::string& name) {
     g_owner=p; g_creature=c; g_running=true; g_deadline=GetTickCount64()+kTimeoutMs;
     std::snprintf(g_status,sizeof g_status,"requested (8s safety limit)");
     TW_Log("Animation: requested %s; node resolved, visual playback not verified",name.c_str());
-    return "Animation requested: "+name+" (F10 stops; 8s limit)";
+    return "Animation loop requested: "+name+" (F10 stops; 8s limit)";
 }
 std::string AnimationStop() {
     bool was = g_running;

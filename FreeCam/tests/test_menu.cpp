@@ -8,6 +8,7 @@
 //
 // Built and run by run_tests.py; any C++17 compiler will do.
 #include "../menu/freecam_spawn_models.h"
+#include "../menu/freecam_animation.h"
 #include "../menu/freecam_unlock_rules.h"
 #include "../menu/patched/menu_core.h"
 
@@ -1861,6 +1862,7 @@ void testWardrobeProfile() {
 }
 
 void testPlayerAnimationMenu() {
+    check(tw::game::kAnimationCyclicMode == 1, "animation uses the game wrapper cyclic play mode");
     tw::Menu menu; tw::DebugHooks hooks; std::string played; int stopped = 0;
     hooks.animations = {"LOC_Stand_Idle", "LOC_Stand_LookWatch"};
     hooks.playAnimation = [&played](const std::string& name) { played = name; return "queued"; };

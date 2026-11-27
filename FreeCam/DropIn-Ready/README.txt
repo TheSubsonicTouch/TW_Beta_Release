@@ -141,6 +141,10 @@ game carries on from its own camera and not from where you flew to.
 WHAT CHANGED IN THIS BUILD
 --------------------------
 
+  - Build 37: animation requests use the game wrapper's cyclic mode rather
+    than normal mode. This may fix clips ending immediately; it is not yet
+    verified in game and the game action tree may still interrupt playback.
+
   - Build 36: experimental PLAYER ANIMATION section. Enter the world, select
     a name, then press Play animation. The player input is held while the
     request runs. Stop animation or F10 releases that hold; it also releases

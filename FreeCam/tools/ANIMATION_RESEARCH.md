@@ -1,8 +1,11 @@
-# Player animation selector: research, not an implementation
+# Player animation selector: research and experimental implementation
 
 Build 36 adds an experimental menu selector using a subset of these findings.
-Playback, interruption, thread safety, and individual clips remain unverified
-in game. The following are static findings in the 64-bit
+Build 36 was reported to play briefly before stopping while controls remained
+held. Build 37 switches the play mode from 0 (normal) to 1 (cyclic), matching
+the game wrapper. Whether this resolves the report remains unverified; the
+action tree could still interrupt it. Thread safety and individual clips also
+remain unverified. The following are static findings in the 64-bit
 TriadWars.exe with SHA-256
 `6bd58dbdea8f8acb4d76c24eccff77c14cdd8652408f25c38f7ab8bcb832cf7b`.
 Other executables must not use these RVAs without independent verification.
