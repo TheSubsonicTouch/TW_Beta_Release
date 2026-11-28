@@ -1,0 +1,52 @@
+# Triad Wars phone restoration research
+
+Status: **not restored**. No game files are patched by this research or by
+`check_phone_re.py`. Neither a phone overlay nor a vehicle-delivery shortcut is
+presented as a working Sleeping Dogs phone.
+
+## Scope and evidence
+
+The checked executable was recovered from the public TestingSkybox repository's
+`TriadWarsexe.rar`: SHA-256
+`6bd58dbdea8f8acb4d76c24eccff77c14cdd8652408f25c38f7ab8bcb832cf7b`.
+The Sleeping Dogs DE SDK was used only as a source of class names and design
+hints. Its function addresses, layouts, assets and scripts must not be assumed
+compatible with this Triad Wars build.
+
+- The TW executable contains `EquipUP`, `CellPhone`, `EnablePDA`, `EnableValet`,
+  and `STATE_PHONE_CONTACTS` strings. These are clues, not proof that the UI,
+  actions, assets or call missions work. The SDK calls its `EquipUP` action
+  Phone Up, mapped to Up Arrow, but TW's actual input binding and handling have
+  not been verified.
+- In the checked TW executable, code at RVA `0x52fdea` references `EnablePDA`
+  and eventually calls the boolean stat setter at RVA `0x53ef20` with index 4;
+  `0x52fe8e` references `EnableValet` and calls the setter with index 5.
+  These calls are in a property-reading routine at `0x52f4b0`, not a confirmed
+  phone activation or valet command. The routine obtains a tracker via
+  `0x531020`. Its setter writes via a snapshot and notifies listeners; changing
+  the flags blindly may affect game progress and is not a demonstrated fix.
+- A static string search did not find the literal names `UIHK_PDAWidget`,
+  `UIHK_PDAPhoneContactsWidget` or `ValetVehicle` in this TW executable. Their
+  absence does **not** prove functionality is missing: names may be stripped,
+  differently named or implemented in game assets. It does mean the Sleeping
+  Dogs SDK's names/addresses cannot simply be invoked here.
+- The local server has Triad Wars informant/favour contacts, not a demonstrated
+  Sleeping Dogs phone contact list or valet service. The existing `LastUsedVehicle`
+  server field is not proof of a safe vehicle-delivery/spawning API.
+- The debug menu also reads Up Arrow for navigation while open; any future phone
+  binding must arbitrate input with the menu, typing, free-camera controls and the
+  game's own UI. It must only run in-world and release any held inputs on close/F10.
+
+## Verification and next steps
+
+Run `python FreeCam/tools/check_phone_re.py path/to/TriadWars.exe` to check the
+executable hash and selected static byte landmarks. Literal-string presence or
+absence and matched code bytes are not a behavioral test. Unit-test the checker
+with `python FreeCam/tools/test_check_phone_re.py`.
+
+First identify TW's real input-to-UI route and game assets, then the contact
+list/call dispatch and owned-vehicle selection/delivery lifecycle. Validate
+whether the stat gates are used at all before attempting any runtime change.
+Safe activation, cancellation and restoration need in-game verification; never
+call SDK addresses from another build, fabricate contacts, or claim that a
+successfully allocated vehicle/animation node proves a working call.
