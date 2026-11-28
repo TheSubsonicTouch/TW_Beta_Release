@@ -62,3 +62,15 @@ and how to change it.
   Change-Look.bat (game closed), pick a number, then start the game as usual. They are
   ordinary combinations of wardrobe pieces, so the wardrobe can change them afterwards;
   LocalServer\README.md lists them and explains how to add your own.
+
+### Optional FPS cap
+
+`Play-TriadWars-FPS.bat` launches the normal `Play-TriadWars.bat` with a
+per-run frame cap (30–120 FPS). It requires the Build 45 or newer debug-menu
+`dinput8.dll`; use `FreeCam/TriadWars-FPS-Launcher.zip` to install both, backing
+up any existing DLL first. Normal `Play-TriadWars.bat` remains unchanged.
+This experimental sleep-based limiter can reduce excess CPU/GPU work above the
+cap, but may increase input latency or worsen pacing with VSync/other limiters.
+It cannot guarantee reduced stutter and has not been measured in-game. Do not
+stack limiters. Launch normally to turn it off, or restore the backed-up DLL to
+remove the menu and limiter entirely. ReShade remains `dxgi.dll`.

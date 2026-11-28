@@ -42,7 +42,7 @@ cp assets/triadmenu_bg.png assets/triadmenu_dragon.png "$OUT/src/assets/"
 cp freecam_game.h freecam_game.cpp freecam_spawn.h freecam_spawn.cpp \
    freecam_spawn_models.h \
    freecam_animation.h freecam_animation.cpp \
-   freecam_phone.h freecam_phone.cpp phone_ui.h phone_ui.cpp menu_repeat.h \
+   freecam_phone.h freecam_phone.cpp phone_ui.h phone_ui.cpp menu_repeat.h frame_pacer.h \
    freecam_noclip.h freecam_noclip.cpp freecam_weather.h freecam_weather.cpp \
    freecam_sky.h freecam_sky.cpp \
    freecam_hologram.h freecam_hologram.cpp \

@@ -1,3 +1,11 @@
+BUILD 45 - OPTIONAL FRAME LIMITER
+Play-TriadWars-FPS.bat calls the normal Play-TriadWars.bat with a per-launch
+FPS cap, implemented by yielding the render thread after Present. Install the
+Build 45 dinput8.dll first. Normal launch is unchanged and disables the cap.
+This is experimental: timer and VSync interactions may worsen frame pacing or
+input latency. It cannot fix asset streaming, CPU bottlenecks or guarantee
+less stutter; no in-game measurements yet. Avoid stacking frame limiters.
+
 BUILD 44 - DEBUG MENU USABILITY
   Use the section dropdown or Page Up/Down to jump; hold Up/Down to move.
   The current section, status and keyboard help stay visible above the scrollable rows.

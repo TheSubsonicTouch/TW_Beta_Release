@@ -1,4 +1,5 @@
 #include "../menu/menu_repeat.h"
+#include "../menu/frame_pacer.h"
 #include "../menu/phone_ui.h"
 // test_menu.cpp - checks the menu model without Windows, ImGui or the game.
 //
@@ -1921,6 +1922,18 @@ void testCustomPhone() {
     phone.close();
 }
 
+void testFramePacer() {
+    tw::FramePacer p;
+    check(p.delay(1000, 1000, 50) == 0, "first present is not delayed");
+    check(p.delay(1005, 1000, 50) == 15, "limiter waits the remaining frame time");
+    p.completed(1020);
+    check(p.delay(1030, 1000, 50) == 10, "limiter uses last completion");
+    check(p.delay(2000, 1000, 50) == 0, "stalls do not trigger catch-up waits");
+    check(p.delay(1999, 1000, 50) == 0, "clock reversal resets schedule");
+    check(p.delay(2100, 1000, 0) == 0 && p.delay(2101, 1000, 50) == 0, "disabled cap resets");
+    p.reset(); check(p.delay(3000, 1000, 60) == 0 && p.delay(3001, 1000, 60) == 16, "period rounds up");
+}
+
 void testMenuAccessibility() {
     tw::Menu menu; tw::MenuItem h; h.header = true; h.label = "FIRST"; menu.addItem(h);
     tw::MenuItem row; row.label = "First action"; menu.addItem(row);
@@ -1961,6 +1974,7 @@ int main() {
     testPhoneTrialMenu();
     testCustomPhone();
     testMenuAccessibility();
+    testFramePacer();
     testBodyguardMenu();
     testSectionJump();
     testMissingHooksStillListed();

@@ -27,6 +27,7 @@
 #include "freecam_phone.h"
 #include "phone_ui.h"
 #include "menu_repeat.h"
+#include "frame_pacer.h"
 #include "freecam_hologram.h"
 #include "freecam_noclip.h"
 #include "freecam_spawn.h"
@@ -1264,6 +1265,38 @@ void renderFrame() {
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 }
 
+// Optional launcher-controlled, sleep-based frame cap. No game files or global
+// timer/priority settings are changed. Present sync and flags are left untouched.
+void paceFrame(UINT flags, HRESULT result) {
+    static unsigned fps = []() -> unsigned {
+        wchar_t value[16] = {};
+        DWORD n = GetEnvironmentVariableW(L"TW_FPS_CAP", value, 16);
+        if (!n || n >= 16) return 0;
+        wchar_t* end = nullptr;
+        long v = wcstol(value, &end, 10);
+        return end && *end == 0 && v >= 30 && v <= 120 ? static_cast<unsigned>(v) : 0;
+    }();
+    if (!fps) return;
+    static thread_local tw::FramePacer pacer;
+    if (FAILED(result) || (flags & (DXGI_PRESENT_TEST | DXGI_PRESENT_DO_NOT_WAIT)) ||
+        GetForegroundWindow() != g_hwnd) { pacer.reset(); return; }
+    LARGE_INTEGER freq{}, now{};
+    if (!QueryPerformanceFrequency(&freq) || !QueryPerformanceCounter(&now) || freq.QuadPart <= 0) return;
+    const auto ticks = pacer.delay(static_cast<std::uint64_t>(now.QuadPart),
+                                   static_cast<std::uint64_t>(freq.QuadPart), fps);
+    if (ticks) {
+        // A waitable timer yields the thread rather than burning CPU in a spin loop.
+        static thread_local HANDLE timer = CreateWaitableTimerW(nullptr, TRUE, nullptr);
+        if (timer) {
+            LARGE_INTEGER due;
+            due.QuadPart = -static_cast<LONGLONG>((ticks * 10000000ULL + freq.QuadPart - 1) / freq.QuadPart);
+            if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+                WaitForSingleObject(timer, INFINITE);
+        }
+    }
+    if (QueryPerformanceCounter(&now)) pacer.completed(static_cast<std::uint64_t>(now.QuadPart));
+}
+
 HRESULT STDMETHODCALLTYPE hkPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
     if (!g_imguiReady) {
         initImGui(sc);
@@ -1302,7 +1335,9 @@ HRESULT STDMETHODCALLTYPE hkPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
         }
         renderFrame();
     }
-    return oPresent(sc, sync, flags);
+    const HRESULT result = oPresent(sc, sync, flags);
+    paceFrame(flags, result);
+    return result;
 }
 
 HRESULT STDMETHODCALLTYPE hkResizeBuffers(IDXGISwapChain* sc, UINT count, UINT w, UINT h,
