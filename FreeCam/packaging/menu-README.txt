@@ -1,3 +1,30 @@
+BUILD 46 - UI OVERHAUL, BUG FIXES & SLEEPING DOGS MOD SUITE
+- Redesigned Debug Menu UI: crimson/gold banner with live active-mode badges,
+  instant search filter, collapsible [+] / [-] section cards, single-click pill
+  switches, filled mouse-draggable sliders with decimal formatting, clickable
+  < / > selectors, pinned status toast bar, and optional Rainbow Accent mode.
+- Fixed embedded dragon & pattern backdrop loading from dinput8.dll, full mouse
+  & DirectInput blocking while the menu or PDA phone is open, F1 + Insert menu
+  toggle, Weather preset application, prop spawner fault reset, D-Pad Up/Down
+  navigation in the custom phone, and wardrobe undo backup preservation.
+- Ported compatible Sleeping Dogs mods (SD-ModMenu, SD-RenderTweaker,
+  TheoryEngine/SDK, Camera-Mod) verified against retail TriadWars.exe:
+    * CAMERA: Gameplay FOV slider, lock toggle, and reset
+    * WORLD: Daylight clock hour/speed/freeze, wind speed/direction, simulation
+      speed (slow-mo / fast-forward) & pause
+    * PLAYER & COMBAT: God mode, refill health, max health, infinite ammo,
+      refill equipped firearm ammo
+    * POLICE & TRAFFIC: Never wanted, police system toggle, clear/set heat
+      level (0-5), ambient pedestrians, street traffic & traffic density, clear
+      nearby traffic
+    * VEHICLE: Repair current vehicle, indestructible vehicle, flip upright
+    * FAST TRAVEL: Move to map GPS waypoint (with ground-height solver), drop
+      at free camera, save/return to position bookmark, step forward/unstick
+    * RENDER & HUD: HUD overlay, minimap, health meter, damage indicators,
+      PostFX, DOF, AO, motion blur, dynamic lights, scenery, wireframe,
+      double-sided scenery, 100% native render scale, water surface, exterior
+      world, LOD distance scale, and one-click Reset.
+
 BUILD 45 - OPTIONAL FRAME LIMITER
 Play-TriadWars-FPS.bat calls the normal Play-TriadWars.bat with a per-launch
 FPS cap, implemented by yielding the render thread after Present. Install the

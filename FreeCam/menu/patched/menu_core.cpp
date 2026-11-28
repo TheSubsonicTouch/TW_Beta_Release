@@ -1,6 +1,7 @@
 #include "menu_core.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 
@@ -221,10 +222,42 @@ void MenuStyle::setBackgroundAlpha(float a) { alpha_ = clampf(a, kMinAlpha, kMax
 
 void MenuStyle::setScale(float s) { scale_ = clampf(s, kMinScale, kMaxScale); }
 
+MenuColours MenuStyle::effectiveColours(float huePhase01) const {
+    MenuColours out = colours();
+    if (!rainbow_) return out;
+    float h = huePhase01 - std::floor(huePhase01);
+    if (!(h >= 0.0f && h < 1.0f)) h = 0.0f;
+    const float s = 0.76f;
+    const float v = 0.96f;
+    const float c = v * s;
+    const float hp = h * 6.0f;
+    const float x = c * (1.0f - std::fabs(std::fmod(hp, 2.0f) - 1.0f));
+    float r1 = 0.0f, g1 = 0.0f, b1 = 0.0f;
+    if (hp < 1.0f)      { r1 = c; g1 = x; b1 = 0.0f; }
+    else if (hp < 2.0f) { r1 = x; g1 = c; b1 = 0.0f; }
+    else if (hp < 3.0f) { r1 = 0.0f; g1 = c; b1 = x; }
+    else if (hp < 4.0f) { r1 = 0.0f; g1 = x; b1 = c; }
+    else if (hp < 5.0f) { r1 = x; g1 = 0.0f; b1 = c; }
+    else                { r1 = c; g1 = 0.0f; b1 = x; }
+    const float m = v - c;
+    const float r = r1 + m, g = g1 + m, b = b1 + m;
+    out.accent[0] = r; out.accent[1] = g; out.accent[2] = b; out.accent[3] = 1.0f;
+    out.header[0] = r * 0.92f + 0.08f;
+    out.header[1] = g * 0.92f + 0.08f;
+    out.header[2] = b * 0.92f + 0.08f;
+    out.header[3] = 1.0f;
+    out.selected[0] = r * 0.52f;
+    out.selected[1] = g * 0.52f;
+    out.selected[2] = b * 0.52f;
+    out.selected[3] = 0.52f;
+    return out;
+}
+
 bool MenuStyle::reset() {
     const MenuStyle defaults;
     const bool changed = theme_ != defaults.theme_ || background_ != defaults.background_ ||
-                         alpha_ != defaults.alpha_ || scale_ != defaults.scale_ || custom_;
+                         alpha_ != defaults.alpha_ || scale_ != defaults.scale_ ||
+                         custom_ || rainbow_;
     *this = defaults;
     return changed;
 }
@@ -242,6 +275,7 @@ std::string MenuStyle::save() const {
                       (double)customColours_.panel[1], (double)customColours_.panel[2]);
         result += extra;
     }
+    if (rainbow_) result += ";rainbow=1";
     return result;
 }
 
@@ -272,6 +306,7 @@ bool MenuStyle::load(const std::string& text) {
         else if (key == "bg") { parsed.setBackground(static_cast<int>(number)); any = true; }
         else if (key == "alpha") { parsed.setBackgroundAlpha(static_cast<float>(number)); any = true; }
         else if (key == "scale") { parsed.setScale(static_cast<float>(number)); any = true; }
+        else if (key == "rainbow") { parsed.setRainbow(static_cast<int>(number) != 0); any = true; }
         else {
             const char* names[] = {"ar", "ag", "ab", "pr", "pg", "pb"};
             for (int i = 0; i < 6; ++i) if (key == names[i]) {
@@ -283,6 +318,21 @@ bool MenuStyle::load(const std::string& text) {
     for (int i = 0; i < 6; ++i) if (have[i]) parsed.setColourChannel(i / 3, i % 3, channels[i]);
     *this = parsed;
     return true;
+}
+
+std::string formatSliderValue(float value, float step) {
+    if (!std::isfinite(value)) value = 0.0f;
+    if (std::fabs(value) < 1e-5f) value = 0.0f;
+    char buf[48];
+    const float absStep = std::fabs(step);
+    if (absStep >= 0.999f) {
+        std::snprintf(buf, sizeof buf, "%d", static_cast<int>(std::round(value)));
+    } else if (absStep >= 0.099f) {
+        std::snprintf(buf, sizeof buf, "%.1f", static_cast<double>(value));
+    } else {
+        std::snprintf(buf, sizeof buf, "%.2f", static_cast<double>(value));
+    }
+    return std::string(buf);
 }
 
 void Menu::addItem(MenuItem item) { items_.push_back(std::move(item)); }
@@ -300,13 +350,47 @@ bool passive(const MenuItem& it) {
 }
 }  // namespace
 
+bool Menu::isItemHidden(std::size_t index) const {
+    if (index >= items_.size() || items_[index].header) return false;
+    for (std::size_t i = index; i > 0; --i) {
+        if (items_[i - 1].header) return items_[i - 1].collapsed;
+    }
+    return false;
+}
+
+bool Menu::isSectionCollapsed(std::size_t headerIndex) const {
+    if (headerIndex >= items_.size() || !items_[headerIndex].header) return false;
+    return items_[headerIndex].collapsed;
+}
+
+bool Menu::setSectionCollapsed(std::size_t headerIndex, bool collapsed) {
+    if (headerIndex >= items_.size() || !items_[headerIndex].header) return false;
+    items_[headerIndex].collapsed = collapsed;
+    if (collapsed && isItemHidden(selected_)) step(1);
+    return true;
+}
+
+bool Menu::toggleSectionCollapsed(std::size_t headerIndex) {
+    if (headerIndex >= items_.size() || !items_[headerIndex].header) return false;
+    return setSectionCollapsed(headerIndex, !items_[headerIndex].collapsed);
+}
+
+void Menu::setAllSectionsCollapsed(bool collapsed) {
+    for (MenuItem& it : items_) {
+        if (it.header) it.collapsed = collapsed;
+    }
+    if (!collapsed && !items_.empty() && (passive(items_[selected_]) || isItemHidden(selected_))) {
+        select(0);
+    }
+}
+
 void Menu::step(int delta) {
     if (items_.empty()) return;
     const int n = static_cast<int>(items_.size());
     int i = static_cast<int>(selected_);
     for (int guard = 0; guard < n; ++guard) {
         i = (i + delta + n) % n;
-        if (!passive(items_[i])) {
+        if (!passive(items_[i]) && !isItemHidden(static_cast<std::size_t>(i))) {
             selected_ = static_cast<std::size_t>(i);
             return;
         }
@@ -315,9 +399,12 @@ void Menu::step(int delta) {
 
 bool Menu::selectSection(std::size_t headerIndex) {
     if (headerIndex >= items_.size() || !items_[headerIndex].header) return false;
+    const bool wasCollapsed = items_[headerIndex].collapsed;
+    items_[headerIndex].collapsed = false;
     for (std::size_t i = headerIndex + 1; i < items_.size() && !items_[i].header; ++i) {
         if (!passive(items_[i])) { selected_ = i; return true; }
     }
+    items_[headerIndex].collapsed = wasCollapsed;
     return false;
 }
 
@@ -364,7 +451,8 @@ bool Menu::handleKey(Key key) {
     // The first entry can be a section title; put the cursor on a real item before any
     // key is acted on.
     if (selected_ >= items_.size()) selected_ = 0;
-    if (passive(items_[selected_])) step(1);
+    if (passive(items_[selected_]) || isItemHidden(selected_)) step(1);
+    if (passive(items_[selected_]) || isItemHidden(selected_)) return true;
 
     switch (key) {
     case Key::Up:
@@ -516,6 +604,31 @@ bool Menu::setToggled(const std::string& label, bool on) {
         }
     }
     return false;
+}
+
+bool Menu::setValue(const std::string& label, float value) {
+    for (MenuItem& it : items_) {
+        if (!it.header && it.label == label && it.kind == ItemKind::Slider) {
+            it.value = std::clamp(value, it.minValue, it.maxValue);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Menu::setSliderDirect(std::size_t index, float rawValue) {
+    if (index >= items_.size()) return false;
+    MenuItem& it = items_[index];
+    if (it.header || it.kind != ItemKind::Slider) return false;
+    float v = std::clamp(rawValue, it.minValue, it.maxValue);
+    if (it.step > 0.0f) {
+        const float steps = std::round((v - it.minValue) / it.step);
+        v = std::clamp(it.minValue + steps * it.step, it.minValue, it.maxValue);
+    }
+    if (std::fabs(v - it.value) < 1e-5f) return false;
+    it.value = v;
+    if (it.onChange) it.onChange(it.value);
+    return true;
 }
 
 bool Menu::setOptionIndex(const std::string& label, std::size_t index) {
@@ -673,6 +786,32 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
         MenuItem fovStatus; fovStatus.label = "FOV projection";
         fovStatus.kind = ItemKind::Info; fovStatus.text = "free camera off / searching";
         menu.addItem(fovStatus);
+    }
+
+    // Gameplay camera FOV (ported from SD-RenderTweaker / Camera-Mod).
+    if (hooks.setGameplayFov) {
+        MenuItem gfov;
+        gfov.label = "Gameplay FOV (degrees)";
+        gfov.kind = ItemKind::Slider;
+        gfov.minValue = 35.0f; gfov.maxValue = 110.0f; gfov.step = 1.0f;
+        gfov.value = hooks.gameplayFov ? hooks.gameplayFov() : 55.0f;
+        gfov.onChange = [&menu, fn = hooks.setGameplayFov](float v) { menu.setStatus(fn(v)); };
+        menu.addItem(gfov);
+    }
+    if (hooks.setGameplayFovLock) {
+        MenuItem lock;
+        lock.label = "Lock gameplay FOV";
+        lock.kind = ItemKind::Toggle;
+        lock.toggled = hooks.gameplayFovLocked ? hooks.gameplayFovLocked() : false;
+        lock.onToggle = [&menu, fn = hooks.setGameplayFovLock](bool on) { menu.setStatus(fn(on)); };
+        menu.addItem(lock);
+    }
+    if (hooks.resetGameplayFov) {
+        MenuItem reset;
+        reset.label = "Reset gameplay FOV";
+        reset.kind = ItemKind::Action;
+        reset.onAction = [&menu, fn = hooks.resetGameplayFov]() { menu.setStatus(fn()); };
+        menu.addItem(reset);
     }
 
     if (hooks.playAnimation && hooks.stopAnimation && !hooks.animations.empty()) {
@@ -1002,7 +1141,10 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
     const bool anyWeather = !hooks.weatherPresets.empty() || hooks.setWeatherAmount ||
                             hooks.setWeatherChance || hooks.setWeatherWetness ||
                             hooks.setWeatherInterval || hooks.setWeatherLock;
-    const bool anyWorld = anyWeather || !hooks.shaderPresets.empty();
+    const bool anyTimeWindSim = hooks.setClockHour || hooks.setClockSpeed || hooks.setClockFrozen ||
+                                hooks.setWindSpeed || hooks.setWindDirection ||
+                                hooks.setSimSpeed || hooks.setSimPaused;
+    const bool anyWorld = anyWeather || anyTimeWindSim || !hooks.shaderPresets.empty();
 
     if (anyWorld) header("WORLD");
 
@@ -1063,7 +1205,7 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
         every.minValue = 0.0f;
         every.maxValue = 600.0f;
         every.step = 30.0f;
-        every.value = 0.0f;
+        every.value = hooks.weatherInterval ? static_cast<float>(hooks.weatherInterval()) : 0.0f;
         every.onChange = [&menu, fn = hooks.setWeatherInterval](float v) {
             menu.setStatus(fn(static_cast<int>(v + 0.5f)));
         };
@@ -1079,6 +1221,69 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
             menu.setStatus(fn(on));
         };
         menu.addItem(lock);
+    }
+
+    // Daylight clock, wind, and simulation speed/pause (ported from SD-ModMenu).
+    if (hooks.setClockHour) {
+        MenuItem hour;
+        hour.label = "Daylight clock (hour)";
+        hour.kind = ItemKind::Slider;
+        hour.minValue = 0.0f; hour.maxValue = 23.5f; hour.step = 0.5f;
+        hour.value = hooks.clockHour ? hooks.clockHour() : 12.0f;
+        hour.onChange = [&menu, fn = hooks.setClockHour](float v) { menu.setStatus(fn(v)); };
+        menu.addItem(hour);
+    }
+    if (hooks.setClockSpeed) {
+        MenuItem spd;
+        spd.label = "Daylight speed (sec/s)";
+        spd.kind = ItemKind::Slider;
+        spd.minValue = 0.0f; spd.maxValue = 240.0f; spd.step = 5.0f;
+        spd.value = hooks.clockSpeed ? hooks.clockSpeed() : 30.0f;
+        spd.onChange = [&menu, fn = hooks.setClockSpeed](float v) { menu.setStatus(fn(v)); };
+        menu.addItem(spd);
+    }
+    if (hooks.setClockFrozen) {
+        MenuItem frz;
+        frz.label = "Freeze daylight clock";
+        frz.kind = ItemKind::Toggle;
+        frz.toggled = hooks.clockFrozen ? hooks.clockFrozen() : false;
+        frz.onToggle = [&menu, fn = hooks.setClockFrozen](bool on) { menu.setStatus(fn(on)); };
+        menu.addItem(frz);
+    }
+    if (hooks.setWindSpeed) {
+        MenuItem ws;
+        ws.label = "Wind speed";
+        ws.kind = ItemKind::Slider;
+        ws.minValue = 0.0f; ws.maxValue = 30.0f; ws.step = 1.0f;
+        ws.value = hooks.windSpeed ? hooks.windSpeed() : 2.0f;
+        ws.onChange = [&menu, fn = hooks.setWindSpeed](float v) { menu.setStatus(fn(v)); };
+        menu.addItem(ws);
+    }
+    if (hooks.setWindDirection) {
+        MenuItem wd;
+        wd.label = "Wind direction (deg)";
+        wd.kind = ItemKind::Slider;
+        wd.minValue = 0.0f; wd.maxValue = 345.0f; wd.step = 15.0f;
+        wd.value = hooks.windDirection ? hooks.windDirection() : 0.0f;
+        wd.onChange = [&menu, fn = hooks.setWindDirection](float v) { menu.setStatus(fn(v)); };
+        menu.addItem(wd);
+    }
+    if (hooks.setSimSpeed) {
+        MenuItem sim;
+        sim.label = "Simulation speed";
+        sim.kind = ItemKind::Slider;
+        sim.minValue = 0.10f; sim.maxValue = 2.50f; sim.step = 0.10f;
+        sim.value = hooks.simSpeed ? hooks.simSpeed() : 1.0f;
+        sim.onChange = [&menu, fn = hooks.setSimSpeed](float v) { menu.setStatus(fn(v)); };
+        menu.addItem(sim);
+    }
+    if (hooks.setSimPaused) {
+        MenuItem pause;
+        pause.label = "Pause simulation";
+        pause.kind = ItemKind::Toggle;
+        pause.toggled = hooks.simPaused ? hooks.simPaused() : false;
+        pause.onToggle = [&menu, fn = hooks.setSimPaused](bool on) { menu.setStatus(fn(on)); };
+        menu.addItem(pause);
     }
 
     if (!hooks.shaderPresets.empty()) {
@@ -1375,6 +1580,316 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
         menu.addItem(raids);
     }
 
+    // ---- Player & Combat (SD-ModMenu port) -------------------------------
+    const bool anyPlayer = hooks.setGodMode || hooks.refillHealth || hooks.setMaxHealth ||
+                           hooks.setInfiniteAmmo || hooks.refillAmmo;
+    if (anyPlayer) {
+        header("PLAYER & COMBAT");
+        if (hooks.playerHealthSummary) {
+            MenuItem info;
+            info.label = "Player health";
+            info.kind = ItemKind::Info;
+            info.text = hooks.playerHealthSummary();
+            menu.addItem(info);
+        }
+        if (hooks.setGodMode) {
+            MenuItem god;
+            god.label = "God mode (invulnerable)";
+            god.kind = ItemKind::Toggle;
+            god.toggled = hooks.godMode ? hooks.godMode() : false;
+            god.onToggle = [&menu, fn = hooks.setGodMode](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(god);
+        }
+        if (hooks.refillHealth) {
+            MenuItem heal;
+            heal.label = "Refill health";
+            heal.kind = ItemKind::Action;
+            heal.onAction = [&menu, fn = hooks.refillHealth]() { menu.setStatus(fn()); };
+            menu.addItem(heal);
+        }
+        if (hooks.setMaxHealth) {
+            MenuItem mh;
+            mh.label = "Max health";
+            mh.kind = ItemKind::Slider;
+            mh.minValue = 100.0f; mh.maxValue = 1000.0f; mh.step = 50.0f;
+            mh.value = hooks.maxHealth ? hooks.maxHealth() : 400.0f;
+            mh.onChange = [&menu, fn = hooks.setMaxHealth](float v) { menu.setStatus(fn(v)); };
+            menu.addItem(mh);
+        }
+        if (hooks.setInfiniteAmmo) {
+            MenuItem ammo;
+            ammo.label = "Infinite ammo";
+            ammo.kind = ItemKind::Toggle;
+            ammo.toggled = hooks.infiniteAmmo ? hooks.infiniteAmmo() : false;
+            ammo.onToggle = [&menu, fn = hooks.setInfiniteAmmo](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(ammo);
+        }
+        if (hooks.refillAmmo) {
+            MenuItem refill;
+            refill.label = "Refill equipped ammo";
+            refill.kind = ItemKind::Action;
+            refill.onAction = [&menu, fn = hooks.refillAmmo]() { menu.setStatus(fn()); };
+            menu.addItem(refill);
+        }
+    }
+
+    // ---- Police & Traffic (SD-ModMenu port) ------------------------------
+    const bool anyPoliceTraffic = hooks.setNeverWanted || hooks.setCopsEnabled ||
+                                  hooks.clearPoliceHeat || hooks.setHeatLevel ||
+                                  hooks.setAmbientPeds || hooks.setTrafficEnabled ||
+                                  hooks.setTrafficDensity || hooks.clearTraffic;
+    if (anyPoliceTraffic) {
+        header("POLICE & TRAFFIC");
+        if (hooks.policeSummary) {
+            MenuItem info;
+            info.label = "Police status";
+            info.kind = ItemKind::Info;
+            info.text = hooks.policeSummary();
+            menu.addItem(info);
+        }
+        if (hooks.setNeverWanted) {
+            MenuItem nw;
+            nw.label = "Never wanted (ignore player)";
+            nw.kind = ItemKind::Toggle;
+            nw.toggled = hooks.neverWanted ? hooks.neverWanted() : false;
+            nw.onToggle = [&menu, fn = hooks.setNeverWanted](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(nw);
+        }
+        if (hooks.setCopsEnabled) {
+            MenuItem cops;
+            cops.label = "Police system";
+            cops.kind = ItemKind::Toggle;
+            cops.toggled = hooks.copsEnabled ? hooks.copsEnabled() : true;
+            cops.onToggle = [&menu, fn = hooks.setCopsEnabled](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(cops);
+        }
+        if (hooks.clearPoliceHeat) {
+            MenuItem clr;
+            clr.label = "Clear police heat";
+            clr.kind = ItemKind::Action;
+            clr.onAction = [&menu, fn = hooks.clearPoliceHeat]() { menu.setStatus(fn()); };
+            menu.addItem(clr);
+        }
+        if (hooks.setHeatLevel) {
+            MenuItem heat;
+            heat.label = "Police heat level";
+            heat.kind = ItemKind::Slider;
+            heat.minValue = 0.0f; heat.maxValue = 5.0f; heat.step = 1.0f;
+            heat.value = hooks.heatLevel ? static_cast<float>(hooks.heatLevel()) : 0.0f;
+            heat.onChange = [&menu, fn = hooks.setHeatLevel](float v) {
+                menu.setStatus(fn(static_cast<int>(v + 0.5f)));
+            };
+            menu.addItem(heat);
+        }
+        if (hooks.setAmbientPeds) {
+            MenuItem peds;
+            peds.label = "Ambient pedestrians";
+            peds.kind = ItemKind::Toggle;
+            peds.toggled = hooks.ambientPeds ? hooks.ambientPeds() : true;
+            peds.onToggle = [&menu, fn = hooks.setAmbientPeds](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(peds);
+        }
+        if (hooks.setTrafficEnabled) {
+            MenuItem tr;
+            tr.label = "Street traffic";
+            tr.kind = ItemKind::Toggle;
+            tr.toggled = hooks.trafficEnabled ? hooks.trafficEnabled() : true;
+            tr.onToggle = [&menu, fn = hooks.setTrafficEnabled](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(tr);
+        }
+        if (hooks.setTrafficDensity) {
+            MenuItem td;
+            td.label = "Traffic density";
+            td.kind = ItemKind::Slider;
+            td.minValue = 0.0f; td.maxValue = 4.0f; td.step = 0.25f;
+            td.value = hooks.trafficDensity ? hooks.trafficDensity() : 1.0f;
+            td.onChange = [&menu, fn = hooks.setTrafficDensity](float v) { menu.setStatus(fn(v)); };
+            menu.addItem(td);
+        }
+        if (hooks.clearTraffic) {
+            MenuItem ct;
+            ct.label = "Clear nearby traffic";
+            ct.kind = ItemKind::Action;
+            ct.onAction = [&menu, fn = hooks.clearTraffic]() { menu.setStatus(fn()); };
+            menu.addItem(ct);
+        }
+    }
+
+    // ---- Vehicle Tools (SD-ModMenu port) ---------------------------------
+    const bool anyVehicle = hooks.repairVehicle || hooks.setVehicleGodMode || hooks.flipVehicle;
+    if (anyVehicle) {
+        header("VEHICLE");
+        if (hooks.vehicleSummary) {
+            MenuItem info;
+            info.label = "Current vehicle";
+            info.kind = ItemKind::Info;
+            info.text = hooks.vehicleSummary();
+            menu.addItem(info);
+        }
+        if (hooks.repairVehicle) {
+            MenuItem rep;
+            rep.label = "Repair current vehicle";
+            rep.kind = ItemKind::Action;
+            rep.onAction = [&menu, fn = hooks.repairVehicle]() { menu.setStatus(fn()); };
+            menu.addItem(rep);
+        }
+        if (hooks.setVehicleGodMode) {
+            MenuItem vg;
+            vg.label = "Indestructible vehicle";
+            vg.kind = ItemKind::Toggle;
+            vg.toggled = hooks.vehicleGodMode ? hooks.vehicleGodMode() : false;
+            vg.onToggle = [&menu, fn = hooks.setVehicleGodMode](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(vg);
+        }
+        if (hooks.flipVehicle) {
+            MenuItem flip;
+            flip.label = "Flip vehicle upright";
+            flip.kind = ItemKind::Action;
+            flip.onAction = [&menu, fn = hooks.flipVehicle]() { menu.setStatus(fn()); };
+            menu.addItem(flip);
+        }
+    }
+
+    // ---- Fast Travel & Waypoint (SD-ModMenu / tw_teleport.h port) --------
+    const bool anyTravel = hooks.travelToWaypoint || hooks.travelToFreeCam ||
+                           hooks.saveBookmark || hooks.travelToBookmark ||
+                           hooks.stepForward || hooks.stepUp;
+    if (anyTravel) {
+        header("FAST TRAVEL");
+        if (hooks.playerCoords) {
+            MenuItem coords;
+            coords.label = "Player coordinates";
+            coords.kind = ItemKind::Info;
+            coords.text = hooks.playerCoords();
+            menu.addItem(coords);
+        }
+        if (hooks.travelToWaypoint) {
+            MenuItem wp;
+            wp.label = "Move to map waypoint (GPS)";
+            wp.kind = ItemKind::Action;
+            wp.onAction = [&menu, fn = hooks.travelToWaypoint]() { menu.setStatus(fn()); };
+            menu.addItem(wp);
+        }
+        if (hooks.travelToFreeCam) {
+            MenuItem fc;
+            fc.label = "Drop at free camera";
+            fc.kind = ItemKind::Action;
+            fc.onAction = [&menu, fn = hooks.travelToFreeCam]() { menu.setStatus(fn()); };
+            menu.addItem(fc);
+        }
+        if (hooks.saveBookmark) {
+            MenuItem save;
+            save.label = "Save current position";
+            save.kind = ItemKind::Action;
+            save.onAction = [&menu, fn = hooks.saveBookmark]() { menu.setStatus(fn()); };
+            menu.addItem(save);
+        }
+        if (hooks.travelToBookmark) {
+            MenuItem ret;
+            ret.label = "Return to saved position";
+            ret.kind = ItemKind::Action;
+            ret.onAction = [&menu, fn = hooks.travelToBookmark]() { menu.setStatus(fn()); };
+            menu.addItem(ret);
+        }
+        if (hooks.stepForward) {
+            MenuItem fwd;
+            fwd.label = "Step forward 10 m";
+            fwd.kind = ItemKind::Action;
+            fwd.onAction = [&menu, fn = hooks.stepForward]() { menu.setStatus(fn()); };
+            menu.addItem(fwd);
+        }
+        if (hooks.stepUp) {
+            MenuItem up;
+            up.label = "Unstick (+5 m up)";
+            up.kind = ItemKind::Action;
+            up.onAction = [&menu, fn = hooks.stepUp]() { menu.setStatus(fn()); };
+            menu.addItem(up);
+        }
+    }
+
+    // ---- RenderTweaker & HUD (SD-RenderTweaker port) ---------------------
+    const bool anyRender = hooks.setHudVisible || hooks.setMinimapVisible ||
+                           hooks.setHealthBarVisible || hooks.setDamageIndicators ||
+                           hooks.setRenderFeature || hooks.setLodScale || hooks.resetRenderAll;
+    if (anyRender) {
+        header("RENDER & HUD");
+        if (hooks.setHudVisible) {
+            MenuItem hud;
+            hud.label = "HUD overlay";
+            hud.kind = ItemKind::Toggle;
+            hud.toggled = hooks.hudVisible ? hooks.hudVisible() : true;
+            hud.onToggle = [&menu, fn = hooks.setHudVisible](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(hud);
+        }
+        if (hooks.setMinimapVisible) {
+            MenuItem mm;
+            mm.label = "Minimap";
+            mm.kind = ItemKind::Toggle;
+            mm.toggled = hooks.minimapVisible ? hooks.minimapVisible() : true;
+            mm.onToggle = [&menu, fn = hooks.setMinimapVisible](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(mm);
+        }
+        if (hooks.setHealthBarVisible) {
+            MenuItem hb;
+            hb.label = "Health meter";
+            hb.kind = ItemKind::Toggle;
+            hb.toggled = hooks.healthBarVisible ? hooks.healthBarVisible() : true;
+            hb.onToggle = [&menu, fn = hooks.setHealthBarVisible](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(hb);
+        }
+        if (hooks.setDamageIndicators) {
+            MenuItem dmg;
+            dmg.label = "Damage indicators";
+            dmg.kind = ItemKind::Toggle;
+            dmg.toggled = hooks.damageIndicators ? hooks.damageIndicators() : true;
+            dmg.onToggle = [&menu, fn = hooks.setDamageIndicators](bool on) { menu.setStatus(fn(on)); };
+            menu.addItem(dmg);
+        }
+        if (hooks.setRenderFeature) {
+            struct FeatRow { int id; const char* label; bool defVal; };
+            static const FeatRow kRows[] = {
+                { 0,  "Post-processing (PostFX)",  true  },
+                { 1,  "Depth of field (DOF)",      true  },
+                { 2,  "Ambient occlusion (AO)",    true  },
+                { 3,  "Motion blur",               true  },
+                { 4,  "Dynamic lights",            true  },
+                { 5,  "World scenery",             true  },
+                { 6,  "Wireframe scenery",         false },
+                { 7,  "Double-sided scenery",      false },
+                { 8,  "Native 100% render scale",  true  },
+                { 9,  "Ocean & water surface",     true  },
+                { 10, "Exterior world",            true  },
+            };
+            for (const FeatRow& fr : kRows) {
+                MenuItem row;
+                row.label = fr.label;
+                row.kind = ItemKind::Toggle;
+                row.toggled = hooks.renderFeatureEnabled ? hooks.renderFeatureEnabled(fr.id) : fr.defVal;
+                const int fid = fr.id;
+                row.onToggle = [&menu, fn = hooks.setRenderFeature, fid](bool on) {
+                    menu.setStatus(fn(fid, on));
+                };
+                menu.addItem(row);
+            }
+        }
+        if (hooks.setLodScale) {
+            MenuItem lod;
+            lod.label = "LOD distance scale";
+            lod.kind = ItemKind::Slider;
+            lod.minValue = 5.0f; lod.maxValue = 120.0f; lod.step = 5.0f;
+            lod.value = hooks.lodScale ? hooks.lodScale() : 30.0f;
+            lod.onChange = [&menu, fn = hooks.setLodScale](float v) { menu.setStatus(fn(v)); };
+            menu.addItem(lod);
+        }
+        if (hooks.resetRenderAll) {
+            MenuItem rst;
+            rst.label = "Reset render & HUD tweaks";
+            rst.kind = ItemKind::Action;
+            rst.onAction = [&menu, fn = hooks.resetRenderAll]() { menu.setStatus(fn()); };
+            menu.addItem(rst);
+        }
+    }
+
     // Put the cursor on the first entry that can be used, not on the CAMERA title.
     menu.select(0);
 
@@ -1485,6 +2000,18 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
         }
 
         {
+            MenuItem rainbow;
+            rainbow.label = "Rainbow accent";
+            rainbow.kind = ItemKind::Toggle;
+            rainbow.toggled = style->rainbow();
+            rainbow.onToggle = [style, &menu](bool on) {
+                style->setRainbow(on);
+                menu.setStatus(on ? "Rainbow accent: ON" : "Rainbow accent: OFF");
+            };
+            menu.addItem(rainbow);
+        }
+
+        {
             MenuItem reset;
             reset.label = "Reset appearance";
             reset.kind = ItemKind::Action;
@@ -1492,6 +2019,7 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
                 const bool changed = style->reset();
                 menu.setOptionIndex("Colours", static_cast<std::size_t>(style->themeIndex()));
                 menu.setOptionIndex("Background", static_cast<std::size_t>(style->background()));
+                menu.setToggled("Rainbow accent", style->rainbow());
                 const char* labels[] = {"Accent red", "Accent green", "Accent blue", "Panel red", "Panel green", "Panel blue"};
                 for (int n = 0; n < 6; ++n)
                     if (auto* row = menu.item(labels[n])) row->value = style->colourChannel(n / 3, n % 3);

@@ -220,13 +220,19 @@ def replace_section(text, header, new_body, next_header):
 
 def build_readme():
     with open(README, "r", encoding="utf-8", newline="") as f:
-        text = f.read()
+        raw = f.read()
+    # Normalize any LF edits to CRLF so Notepad and section anchors always match.
+    text = raw.replace("\r\n", "\n").replace("\n", "\r\n")
 
-    # the title block of the installer package goes; this package has its own
-    title_end = text.find("\r\n\r\n")
-    if title_end < 0:
-        raise SystemExit("could not find the title block")
-    text = PACKAGE_TITLE + text[title_end + 4:]
+    # Replace the installer package's title block while preserving top-of-file BUILD notes.
+    orig_title = "Triad Wars - Free Camera\r\n========================\r\n\r\n"
+    if orig_title in text:
+        text = PACKAGE_TITLE + text.replace(orig_title, "", 1)
+    else:
+        title_end = text.find("\r\n\r\n")
+        if title_end < 0:
+            raise SystemExit("could not find the title block")
+        text = PACKAGE_TITLE + text[title_end + 4:]
 
     text = replace_section(text, "INSTALL\r\n-------\r\n", NEW_INSTALL,
                            "WHAT THE FREE CAMERA DOES")

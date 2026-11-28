@@ -117,8 +117,10 @@ bool ReadProfile(std::string &path, json::Value &root) {
 }
 
 // The worn list before the menu first changed it, kept next to the profile so the undo
-// works across a restart.
+// works across a restart. Preserves the original pre-change outfit across multiple tries
+// until WardrobeUndo() restores and deletes the backup.
 void SaveBackup(const json::Value &root) {
+    if (WardrobeCanUndo()) return;
     const json::Value *player = root.find("player");
     if (!player || !player->isObject()) return;
     const json::Value *custom = player->find("CustomizationBag");

@@ -9,6 +9,8 @@
 #include <xinput.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -35,6 +37,8 @@
 #include "freecam_weather.h"
 #include "freecam_sky.h"
 #include "freecam_wardrobe.h"
+#include "freecam_sd_gameplay.h"
+#include "freecam_render_tweaker.h"
 #include "input_block.h"
 #include "log.h"
 #include "spawn_guard.h"
@@ -228,7 +232,12 @@ void pushJob(Job j) {
 void runJob(const Job& j) {
     switch (j.kind) {
     case JobWeather:
-        g_menu.setStatus(tw::game::SetWeather(j.text));
+        g_menu.setStatus(tw::game::WeatherApplyMode(j.text));
+        g_menu.setValue("Rain amount", tw::game::WeatherAmount());
+        g_menu.setValue("Rain chance", tw::game::WeatherChance());
+        g_menu.setValue("Wetness override", tw::game::WeatherWetness());
+        g_menu.setValue("Weather change interval", static_cast<float>(tw::game::WeatherInterval()));
+        g_menu.setToggled("Lock weather", tw::game::WeatherLocked());
         break;
     case JobLevel:
         g_menu.setStatus(tw::game::SetLevel(j.text, static_cast<int>(j.value)));
@@ -329,12 +338,13 @@ void pollInput() {
     }
     if (g_phone.visible() && (tw::game::FreeCamActive() || tw::game::NoclipActive() ||
                               !tw::game::SpawnPlayerReady())) closePhone();
-    static bool kInsert = false, kUp = false, kDown = false, kLeft = false, kRight = false,
-                kEnter = false, kBack = false, kEscape = false, kF10 = false,
+    static bool kInsert = false, kF1 = false, kUp = false, kDown = false, kLeft = false,
+                kRight = false, kEnter = false, kBack = false, kEscape = false, kF10 = false,
                 kPageUp = false, kPageDown = false;
     static bool gStart = false, gUp = false, gDown = false, gLeft = false, gRight = false,
                 gA = false, gB = false;
     const bool insert = edge(keyDown(VK_INSERT), kInsert);
+    const bool f1 = edge(keyDown(VK_F1), kF1);
     const bool up = edge(keyDown(VK_UP), kUp);
     const bool down = edge(keyDown(VK_DOWN), kDown);
     const bool left = edge(keyDown(VK_LEFT), kLeft);
@@ -346,16 +356,24 @@ void pollInput() {
     const bool pageUp = edge(keyDown(VK_PRIOR), kPageUp);
     const bool pageDown = edge(keyDown(VK_NEXT), kPageDown);
     XINPUT_STATE xs{};
-    bool padStart=false, padLeft=false, padRight=false, padA=false, padB=false;
+    bool padStart=false, padUp=false, padDown=false, padLeft=false, padRight=false, padA=false, padB=false;
     if (XInputGetState(0, &xs) == ERROR_SUCCESS) {
         WORD b = xs.Gamepad.wButtons;
-        padStart=edge(b & XINPUT_GAMEPAD_START, gStart); edge(b & XINPUT_GAMEPAD_DPAD_UP, gUp);
-        edge(b & XINPUT_GAMEPAD_DPAD_DOWN, gDown); padLeft=edge(b & XINPUT_GAMEPAD_DPAD_LEFT, gLeft);
-        padRight=edge(b & XINPUT_GAMEPAD_DPAD_RIGHT, gRight); padA=edge(b & XINPUT_GAMEPAD_A, gA);
-        padB=edge(b & XINPUT_GAMEPAD_B, gB);
+        padStart=edge(b & XINPUT_GAMEPAD_START, gStart);
+        padUp=edge((b & XINPUT_GAMEPAD_DPAD_UP) != 0, gUp);
+        padDown=edge((b & XINPUT_GAMEPAD_DPAD_DOWN) != 0, gDown);
+        padLeft=edge((b & XINPUT_GAMEPAD_DPAD_LEFT) != 0, gLeft);
+        padRight=edge((b & XINPUT_GAMEPAD_DPAD_RIGHT) != 0, gRight);
+        padA=edge((b & XINPUT_GAMEPAD_A) != 0, gA);
+        padB=edge((b & XINPUT_GAMEPAD_B) != 0, gB);
     } else { gStart=gUp=gDown=gLeft=gRight=gA=gB=false; }
 
-    if (insert || padStart) {
+    if (f10) {
+        tw::game::GameplayPanicReset();
+        tw::game::RenderSetGameplayFovOverride(false);
+    }
+
+    if (insert || f1 || padStart) {
         if (g_phone.visible()) closePhone();
         g_menu.handleKey(tw::Key::Toggle);
         TW_Log("Key: menu toggle (visible=%d)",g_menu.visible());
@@ -363,11 +381,11 @@ void pollInput() {
     const bool typing = ImGui::GetIO().WantTextInput;
     if (g_phone.visible()) {
         if (f10 || back || escape || padB) { closePhone(); return; }
-        if (up) g_phone.move(-1);
-        if (down) g_phone.move(1);
-        if (left) g_phone.vehicleStep(-1);
-        if (right) g_phone.vehicleStep(1);
-        if (enter) {
+        if (up || padUp) g_phone.move(-1);
+        if (down || padDown) g_phone.move(1);
+        if (left || padLeft) g_phone.vehicleStep(-1);
+        if (right || padRight) g_phone.vehicleStep(1);
+        if (enter || padA) {
             if (g_phone.selection() != 0) g_phone.setStatus("Other contacts unavailable");
             else if (g_phone.selectedVehicle().empty()) g_phone.setStatus("No vehicle model available");
             else if (tw::game::PropBlocked()) g_phone.setStatus("Spawner blocked after fault; see menu");
@@ -536,7 +554,13 @@ bool loadArtwork(ID3D11Device* dev, int resourceId, ID3D11ShaderResourceView** s
                  int* w, int* h) {
     if (*srv) return true;
     if (!dev) return false;
-    HINSTANCE self = GetModuleHandleW(nullptr);
+    HMODULE self = nullptr;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&loadArtwork), &self) ||
+        !self) {
+        self = GetModuleHandleW(L"dinput8.dll");
+    }
     HRSRC res = FindResourceW(self, MAKEINTRESOURCEW(resourceId),
                                     MAKEINTRESOURCEW(10) /* RT_RCDATA */);
     if (!res) {
@@ -770,9 +794,11 @@ const char* rowValue(const tw::MenuItem& it) {
     switch (it.kind) {
     case tw::ItemKind::Toggle:
         return it.toggled ? "ON" : "OFF";
-    case tw::ItemKind::Slider:
-        std::snprintf(buf, sizeof buf, "%d", static_cast<int>(it.value));
+    case tw::ItemKind::Slider: {
+        const std::string s = tw::formatSliderValue(it.value, it.step);
+        std::snprintf(buf, sizeof buf, "%s", s.c_str());
         return buf;
+    }
     case tw::ItemKind::Selector:
         if (it.options.empty()) return "-";
         return it.options[it.optionIndex < it.options.size() ? it.optionIndex : 0].c_str();
@@ -783,54 +809,80 @@ const char* rowValue(const tw::MenuItem& it) {
     }
 }
 
+// Case-insensitive substring helper for the quick search filter.
+bool containsIgnoreCase(const std::string& hay, const char* needle) {
+    if (!needle || !*needle) return true;
+    const std::size_t nlen = std::strlen(needle);
+    if (nlen > hay.size()) return false;
+    for (std::size_t i = 0; i + nlen <= hay.size(); ++i) {
+        bool match = true;
+        for (std::size_t k = 0; k < nlen; ++k) {
+            if (std::tolower(static_cast<unsigned char>(hay[i + k])) !=
+                std::tolower(static_cast<unsigned char>(needle[k]))) {
+                match = false;
+                break;
+            }
+        }
+        if (match) return true;
+    }
+    return false;
+}
+
 // One colour of a theme as ImGui wants it.
 ImVec4 colour(const float c[4]) { return ImVec4(c[0], c[1], c[2], c[3]); }
 
+char g_searchFilter[96] = {};
+
+void drawBadge(const char* text, ImVec4 bgCol, ImVec4 fgCol) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 ts = ImGui::CalcTextSize(text);
+    const float padX = 6.0f, padY = 2.0f;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const ImVec2 sz(ts.x + padX * 2.0f, ts.y + padY * 2.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + sz.x, p.y + sz.y), ImGui::GetColorU32(bgCol), 4.0f);
+    dl->AddRect(p, ImVec2(p.x + sz.x, p.y + sz.y),
+                ImGui::GetColorU32(ImVec4(fgCol.x, fgCol.y, fgCol.z, 0.45f)), 4.0f);
+    dl->AddText(ImVec2(p.x + padX, p.y + padY), ImGui::GetColorU32(fgCol), text);
+    ImGui::Dummy(sz);
+}
+
 void renderMenu() {
-    const tw::MenuColours& theme = g_style.colours();
+    const float huePhase = static_cast<float>(GetTickCount64() % 9000ULL) / 9000.0f;
+    const tw::MenuColours theme = g_style.effectiveColours(huePhase);
     const ImVec4 gold = colour(theme.accent);
     const ImVec4 bone = colour(theme.text);
     const ImVec4 cyan = colour(theme.status);
-    // Text size applies to every row: a window over a 4K game needs to be readable and a
-    // window over a laptop does not need to be huge.
-    ImGui::SetWindowFontScale(g_style.scale());
+    const float scale = g_style.scale();
 
-    // The menu is taller than it used to be, and a window sized to its contents simply
-    // grows past the bottom of the screen - where the last sections cannot be read and
-    // cannot be scrolled to either, because there is nothing to scroll. So the window is
-    // given a height that fits whatever the game is running at, and everything else
-    // scrolls.
     const ImGuiIO& io = ImGui::GetIO();
     const float screenH = io.DisplaySize.y > 200.0f ? io.DisplaySize.y : 720.0f;
-    const float maxH = screenH - 56.0f;                 // title bar and the window border
-    const float wantH = maxH < 760.0f ? maxH : 760.0f;  // never taller than a short screen
-    ImGui::SetNextWindowPos(ImVec2(26, 26), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(560, wantH), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSizeConstraints(ImVec2(420, 220), ImVec2(1000, maxH));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
-    ImGui::Begin("TriadMenu", nullptr, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+    const float maxH = screenH - 48.0f;
+    const float wantH = maxH < 800.0f ? maxH : 800.0f;
+    ImGui::SetNextWindowPos(ImVec2(24, 24), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(610, wantH), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(460, 280), ImVec2(1060, maxH));
 
-    // The artwork, behind everything the window draws. Two pictures and four ways of
-    // showing them (see MenuBackground): the dragon stretched to cover the window, the same
-    // picture tiled at its own size, the small pattern tiled, or nothing but the panel. The
-    // panel colour is always painted first, so a picture that failed to decode - or was
-    // turned off - still leaves something to read against.
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 8.0f);
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(gold.x, gold.y, gold.z, 0.72f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(theme.panel[0], theme.panel[1], theme.panel[2], 0.96f));
+    ImGui::Begin("TriadWarsDebugSuite", nullptr,
+                 ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
+                 ImGuiWindowFlags_NoSavedSettings);
+    ImGui::SetWindowFontScale(scale);
+
+    // Artwork backdrop (dragon / tiled dragon / tiled pattern / solid panel).
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 wp = ImGui::GetWindowPos();
-    // The content region, not the whole window: the window's own draw list is painted
-    // after its title bar, so an image over the window rect would sit on top of the name.
     const ImVec2 cmin = ImGui::GetWindowContentRegionMin();
     const ImVec2 cmax = ImGui::GetWindowContentRegionMax();
     const ImVec2 ws(cmax.x - cmin.x, cmax.y - cmin.y);
     const ImVec2 origin(wp.x + cmin.x, wp.y + cmin.y);
     if (ws.x > 1.0f && ws.y > 1.0f) {
-        // The panel first: it is what the text is really readable against, and the picture
-        // is a tint on top of it.
         dl->AddRectFilled(origin, ImVec2(origin.x + ws.x, origin.y + ws.y),
-                          ImGui::GetColorU32(colour(theme.panel)), 4.0f);
+                          ImGui::GetColorU32(colour(theme.panel)), 6.0f);
 
         const int alpha = static_cast<int>(g_style.backgroundAlpha() * 255.0f + 0.5f);
-        // The indices are the model's, in the order MenuBackgroundNames() lists them.
         const int mode = g_style.background();
         const bool dragon = mode == static_cast<int>(tw::MenuBackground::Dragon) ||
                             mode == static_cast<int>(tw::MenuBackground::DragonTiled);
@@ -851,8 +903,6 @@ void renderMenu() {
         if (tex && texW > 0 && texH > 0 && alpha > 0) {
             const ImU32 tint = IM_COL32(255, 255, 255, alpha);
             if (!tiled) {
-                // Cover-fit: the whole picture, cropped to the window's shape so it is
-                // never stretched out of proportion.
                 ImVec2 uv0(0.0f, 0.0f), uv1(1.0f, 1.0f);
                 const float imgAspect = static_cast<float>(texW) / static_cast<float>(texH);
                 const float winAspect = ws.x / ws.y;
@@ -866,15 +916,10 @@ void renderMenu() {
                     uv1.x = 1.0f - uv0.x;
                 }
                 dl->AddImageRounded(tex, origin, ImVec2(origin.x + ws.x, origin.y + ws.y),
-                                    uv0, uv1, tint, 4.0f);
+                                    uv0, uv1, tint, 6.0f);
             } else {
-                // Tiled at a size worked out from the picture and the text scale, so the
-                // pattern keeps its proportions at every window size. Clipped by hand: the
-                // draw list has no scissor here, and a tile that ran past the window would
-                // be painted over the game.
                 const float tile = (mode == static_cast<int>(tw::MenuBackground::Pattern)
-                                        ? 240.0f : 380.0f) *
-                                   g_style.scale();
+                                        ? 240.0f : 380.0f) * scale;
                 const float stepX = tile;
                 const float stepY = tile * static_cast<float>(texH) / static_cast<float>(texW);
                 const ImVec2 clipMax(origin.x + ws.x, origin.y + ws.y);
@@ -890,82 +935,234 @@ void renderMenu() {
                     }
                 }
             }
-
-            // The veil goes on top of the artwork, deliberately. At any useful contrast the
-            // dragon is loud enough to swallow the labels, and which part of it lands behind
-            // a row is not something the player can control - it depends on the window size.
-            // Knocking the whole picture back by the same amount gives the text one surface
-            // to sit on, whichever part of the dragon is underneath. It rises with the
-            // contrast, so the picture is allowed to be loudest exactly when it is asked to
-            // be; the row colours above it never change.
-            const float veil = 0.24f + 0.40f * g_style.backgroundAlpha();
+            const float veil = 0.26f + 0.40f * g_style.backgroundAlpha();
             dl->AddRectFilled(origin, ImVec2(origin.x + ws.x, origin.y + ws.y),
                               ImGui::GetColorU32(ImVec4(theme.panel[0], theme.panel[1],
-                                                        theme.panel[2], veil)), 4.0f);
+                                                        theme.panel[2], veil)), 6.0f);
         }
     }
 
-    ImGui::PushStyleColor(ImGuiCol_Text, gold);
-    ImGui::Text("Debug menu  /  %s", g_menu.currentSection());
-    ImGui::PopStyleColor();
-    if (ImGui::BeginCombo("##section", g_menu.currentSection())) {
-        const auto& sections = g_menu.items();
-        for (std::size_t i = 0; i < sections.size(); ++i) {
-            if (!sections[i].header) continue;
-            ImGui::PushID(static_cast<int>(i));
-            if (ImGui::Selectable(sections[i].label.c_str())) g_menu.selectSection(i);
-            ImGui::PopID();
+    // ---- Top Header Banner (SD-ModMenu / Triad crimson style) -----------
+    {
+        const ImVec2 bannerMin = ImGui::GetCursorScreenPos();
+        const float bannerW = ImGui::GetContentRegionAvail().x;
+        const float bannerH = 44.0f * scale;
+        const ImU32 gradL = ImGui::GetColorU32(ImVec4(theme.header[0] * 0.55f,
+                                                      theme.header[1] * 0.35f,
+                                                      theme.header[2] * 0.35f, 0.72f));
+        const ImU32 gradR = ImGui::GetColorU32(ImVec4(theme.panel[0], theme.panel[1],
+                                                      theme.panel[2], 0.55f));
+        dl->AddRectFilledMultiColor(bannerMin, ImVec2(bannerMin.x + bannerW, bannerMin.y + bannerH),
+                                    gradL, gradR, gradR, gradL);
+        dl->AddRectFilled(bannerMin, ImVec2(bannerMin.x + 4.0f, bannerMin.y + bannerH),
+                          ImGui::GetColorU32(gold), 2.0f);
+        dl->AddLine(ImVec2(bannerMin.x, bannerMin.y + bannerH),
+                    ImVec2(bannerMin.x + bannerW, bannerMin.y + bannerH),
+                    ImGui::GetColorU32(ImVec4(gold.x, gold.y, gold.z, 0.55f)), 1.0f);
+
+        dl->AddText(ImVec2(bannerMin.x + 12.0f, bannerMin.y + 5.0f * scale),
+                    ImGui::GetColorU32(gold), "TRIAD WARS   //   DEBUG & MOD SUITE");
+        char subLine[96];
+        std::snprintf(subLine, sizeof subLine, "Section: %s", g_menu.currentSection());
+        dl->AddText(ImVec2(bannerMin.x + 12.0f, bannerMin.y + 23.0f * scale),
+                    ImGui::GetColorU32(ImVec4(bone.x * 0.78f, bone.y * 0.78f, bone.z * 0.78f, 1.0f)),
+                    subLine);
+
+        // Close button on the right of the banner.
+        const float closeW = 28.0f * scale;
+        const float closeH = 24.0f * scale;
+        ImGui::SetCursorScreenPos(ImVec2(bannerMin.x + bannerW - closeW - 6.0f,
+                                         bannerMin.y + (bannerH - closeH) * 0.5f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.32f, 0.08f, 0.10f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.68f, 0.14f, 0.16f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.82f, 0.18f, 0.20f, 1.00f));
+        if (ImGui::Button("X##close_menu", ImVec2(closeW, closeH))) {
+            g_menu.setVisible(false);
         }
-        ImGui::EndCombo();
+        ImGui::PopStyleColor(3);
+
+        ImGui::SetCursorScreenPos(ImVec2(bannerMin.x, bannerMin.y + bannerH + 6.0f));
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, cyan);
-    ImGui::TextWrapped("%s", g_menu.status().empty() ? "Select a section or use the arrow keys." : g_menu.status().c_str());
-    ImGui::PopStyleColor();
-    ImGui::TextWrapped("Up/Down move (hold to repeat) | Left/Right change | Enter apply");
-    ImGui::TextWrapped("Page Up/Down: sections | Insert/Backspace: close");
-    ImGui::Separator();
-    ImGui::BeginChild("##menu_rows", ImVec2(0, 0), false);
-    ImGui::SetWindowFontScale(g_style.scale());
+
+    // Active mode pills row (shown whenever any persistent override is live).
+    {
+        const bool fc = tw::game::FreeCamActive();
+        const bool nc = tw::game::NoclipActive();
+        const bool gm = tw::game::GameplayGodMode();
+        const bool sp = tw::game::GameplaySimPaused();
+        const bool fl = tw::game::RenderGameplayFovOverride();
+        const bool nw = tw::game::GameplayNeverWanted();
+        if (fc || nc || gm || sp || fl || nw) {
+            bool any = false;
+            auto pill = [&](const char* label, ImVec4 bg, ImVec4 fg) {
+                if (any) ImGui::SameLine(0.0f, 6.0f);
+                drawBadge(label, bg, fg);
+                any = true;
+            };
+            if (fc) pill("FREECAM", ImVec4(0.10f, 0.32f, 0.42f, 0.85f), ImVec4(0.55f, 0.94f, 1.0f, 1.0f));
+            if (nc) pill("NOCLIP",  ImVec4(0.42f, 0.14f, 0.12f, 0.85f), ImVec4(1.0f, 0.62f, 0.52f, 1.0f));
+            if (gm) pill("GOD MODE",ImVec4(0.38f, 0.28f, 0.06f, 0.85f), ImVec4(1.0f, 0.88f, 0.36f, 1.0f));
+            if (nw) pill("NO HEAT", ImVec4(0.12f, 0.32f, 0.20f, 0.85f), ImVec4(0.52f, 0.96f, 0.70f, 1.0f));
+            if (sp) pill("PAUSED",  ImVec4(0.38f, 0.12f, 0.34f, 0.85f), ImVec4(0.98f, 0.65f, 0.95f, 1.0f));
+            if (fl) pill("FOV LOCK",ImVec4(0.22f, 0.22f, 0.40f, 0.85f), ImVec4(0.75f, 0.80f, 1.0f, 1.0f));
+        }
+    }
+
+    // ---- Section Navigation + Search Filter Toolbar ---------------------
+    {
+        const float availW = ImGui::GetContentRegionAvail().x;
+        const float btnW = 28.0f * scale;
+        const float foldW = 58.0f * scale;
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(theme.selected[0] * 0.75f, theme.selected[1] * 0.75f,
+                                                      theme.selected[2] * 0.75f, 0.80f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(gold.x * 0.55f, gold.y * 0.55f, gold.z * 0.55f, 0.90f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.08f, 0.05f, 0.06f, 0.88f));
+
+        if (ImGui::Button("<##sec_prev", ImVec2(btnW, 0))) g_menu.jumpSection(-1);
+        ImGui::SameLine(0.0f, 4.0f);
+
+        const float comboW = std::max(120.0f, availW - (btnW * 2.0f + foldW * 2.0f + 16.0f));
+        ImGui::SetNextItemWidth(comboW);
+        if (ImGui::BeginCombo("##section", g_menu.currentSection())) {
+            const auto& sections = g_menu.items();
+            for (std::size_t i = 0; i < sections.size(); ++i) {
+                if (!sections[i].header) continue;
+                ImGui::PushID(static_cast<int>(i));
+                const bool isCurr = (sections[i].label == g_menu.currentSection());
+                if (ImGui::Selectable(sections[i].label.c_str(), isCurr)) {
+                    g_menu.selectSection(i);
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine(0.0f, 4.0f);
+        if (ImGui::Button(">##sec_next", ImVec2(btnW, 0))) g_menu.jumpSection(1);
+        ImGui::SameLine(0.0f, 4.0f);
+        if (ImGui::Button("Open##expand_all", ImVec2(foldW, 0))) g_menu.setAllSectionsCollapsed(false);
+        ImGui::SameLine(0.0f, 4.0f);
+        if (ImGui::Button("Fold##fold_all", ImVec2(foldW, 0))) g_menu.setAllSectionsCollapsed(true);
+
+        // Quick search filter bar.
+        const bool hasFilter = g_searchFilter[0] != '\0';
+        const float clearW = hasFilter ? (54.0f * scale) : 0.0f;
+        ImGui::SetNextItemWidth(availW - (hasFilter ? (clearW + 4.0f) : 0.0f));
+        ImGui::InputTextWithHint("##search_filter",
+                                 "Quick search (e.g. fov, god, rain, dof, cop, coat, waypoint)...",
+                                 g_searchFilter, sizeof g_searchFilter);
+        if (hasFilter) {
+            ImGui::SameLine(0.0f, 4.0f);
+            if (ImGui::Button("Clear##clr_search", ImVec2(clearW, 0))) {
+                g_searchFilter[0] = '\0';
+            }
+        }
+        ImGui::PopStyleColor(3);
+    }
+
+    ImGui::Spacing();
+
+    // Reserve space at the bottom for the pinned status card + hotkey legend.
+    const float footerH = 54.0f * scale;
+    ImGui::BeginChild("##menu_rows", ImVec2(0, -footerH), false);
+    ImGui::SetWindowFontScale(scale);
     dl = ImGui::GetWindowDrawList();
 
-    // Rows sit flush against each other, so the selection reads as one bar rather than a
-    // row with gaps either side of it.
-    // The row has to grow with the text: a fixed height clips a larger font, and the slider
-    // exists precisely so the text can be made larger.
-    const float rowHeight = 26.0f * g_style.scale();
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 1.0f));
+    const float rowHeight = 28.0f * scale;
+    const float headerHeight = 27.0f * scale;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f, 2.0f));
     const auto& items = g_menu.items();
     const float rowWidth = ImGui::GetContentRegionAvail().x;
+    const bool filtering = (g_searchFilter[0] != '\0');
+
     for (std::size_t i = 0; i < items.size(); ++i) {
         const tw::MenuItem& it = items[i];
 
         if (it.header) {
-            ImGui::Dummy(ImVec2(1.0f, 4.0f));
-            // Mixed toward the accent: a theme whose heading colour is close to the artwork
-            // (Triad's crimson over a crimson dragon) would otherwise disappear into it.
-            ImGui::PushStyleColor(ImGuiCol_Text,
-                                  ImVec4(theme.header[0] * 0.55f + theme.accent[0] * 0.45f,
-                                         theme.header[1] * 0.55f + theme.accent[1] * 0.45f,
-                                         theme.header[2] * 0.55f + theme.accent[2] * 0.45f, 1.0f));
-            ImGui::TextUnformatted(it.label.c_str());
-            ImGui::PopStyleColor();
-            const ImVec2 p = ImGui::GetCursorScreenPos();
-            dl->AddLine(ImVec2(p.x, p.y + 1.0f), ImVec2(p.x + rowWidth, p.y + 1.0f),
-                        ImGui::GetColorU32(ImVec4(theme.header[0], theme.header[1],
-                                                  theme.header[2], 0.55f)), 1.0f);
-            ImGui::Dummy(ImVec2(1.0f, 2.0f));
+            // Count rows in this section and check if any match an active search query.
+            int totalInSec = 0;
+            int matchInSec = 0;
+            const bool secTitleMatches = filtering && containsIgnoreCase(it.label, g_searchFilter);
+            for (std::size_t k = i + 1; k < items.size() && !items[k].header; ++k) {
+                ++totalInSec;
+                if (!filtering || secTitleMatches ||
+                    containsIgnoreCase(items[k].label, g_searchFilter) ||
+                    containsIgnoreCase(items[k].text, g_searchFilter)) {
+                    ++matchInSec;
+                }
+            }
+            if (filtering && matchInSec == 0) continue;
+
+            if (i > 0) ImGui::Dummy(ImVec2(1.0f, 4.0f));
+            ImGui::PushID(static_cast<int>(i) + 50000);
+            const ImVec2 hp = ImGui::GetCursorScreenPos();
+            const bool headerClicked = ImGui::InvisibleButton("##sec_hdr", ImVec2(rowWidth, headerHeight));
+            const bool headerHovered = ImGui::IsItemHovered();
+            ImGui::PopID();
+
+            if (headerClicked && !filtering) {
+                g_menu.toggleSectionCollapsed(i);
+            }
+
+            const bool folded = !filtering && it.collapsed;
+            const ImVec4 hdrBg = headerHovered
+                ? ImVec4(theme.header[0] * 0.42f, theme.header[1] * 0.28f, theme.header[2] * 0.28f, 0.72f)
+                : ImVec4(theme.header[0] * 0.28f, theme.header[1] * 0.18f, theme.header[2] * 0.18f, 0.55f);
+            dl->AddRectFilled(hp, ImVec2(hp.x + rowWidth, hp.y + headerHeight),
+                              ImGui::GetColorU32(hdrBg), 5.0f);
+            dl->AddRectFilled(hp, ImVec2(hp.x + 3.5f, hp.y + headerHeight),
+                              ImGui::GetColorU32(gold), 2.0f);
+            dl->AddLine(ImVec2(hp.x, hp.y + headerHeight - 1.0f),
+                        ImVec2(hp.x + rowWidth, hp.y + headerHeight - 1.0f),
+                        ImGui::GetColorU32(ImVec4(gold.x, gold.y, gold.z, 0.38f)), 1.0f);
+
+            const float hTextY = hp.y + (headerHeight - ImGui::GetTextLineHeight()) * 0.5f;
+            const ImVec4 titleCol(theme.header[0] * 0.45f + gold.x * 0.55f,
+                                  theme.header[1] * 0.45f + gold.y * 0.55f,
+                                  theme.header[2] * 0.45f + gold.z * 0.55f, 1.0f);
+            char hdrText[128];
+            std::snprintf(hdrText, sizeof hdrText, "%s  %s", folded ? "[+]" : "[-]", it.label.c_str());
+            dl->AddText(ImVec2(hp.x + 10.0f, hTextY), ImGui::GetColorU32(titleCol), hdrText);
+
+            char countText[48];
+            if (filtering)
+                std::snprintf(countText, sizeof countText, "%d match", matchInSec);
+            else if (folded)
+                std::snprintf(countText, sizeof countText, "%d folded", totalInSec);
+            else
+                std::snprintf(countText, sizeof countText, "%d", totalInSec);
+            const ImVec2 cs = ImGui::CalcTextSize(countText);
+            dl->AddText(ImVec2(hp.x + rowWidth - cs.x - 10.0f, hTextY),
+                        ImGui::GetColorU32(ImVec4(bone.x * 0.58f, bone.y * 0.58f, bone.z * 0.58f, 1.0f)),
+                        countText);
             continue;
         }
 
-        // A value the game owns and the menu only shows. No selection bar, no hover, no
-        // click: the cursor steps over it, so it cannot be "used" by accident.
+        // Skip rows inside a collapsed section unless searching.
+        if (!filtering && g_menu.isItemHidden(i)) continue;
+        if (filtering) {
+            // Find enclosing section name so typing "vehicle" or "render" shows all its items.
+            const char* secLabel = "";
+            for (std::size_t b = i; b > 0; --b) {
+                if (items[b - 1].header) { secLabel = items[b - 1].label.c_str(); break; }
+            }
+            if (!containsIgnoreCase(it.label, g_searchFilter) &&
+                !containsIgnoreCase(it.text, g_searchFilter) &&
+                !containsIgnoreCase(std::string(secLabel), g_searchFilter)) {
+                continue;
+            }
+        }
+
+        // Passive telemetry row (Info).
         if (it.kind == tw::ItemKind::Info) {
             const ImVec2 p = ImGui::GetCursorScreenPos();
             ImGui::Dummy(ImVec2(rowWidth, rowHeight));
+            dl->AddRectFilled(p, ImVec2(p.x + rowWidth, p.y + rowHeight),
+                              ImGui::GetColorU32(ImVec4(0.0f, 0.0f, 0.0f, 0.18f)), 4.0f);
             const float textY = p.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f;
             dl->AddText(ImVec2(p.x + 12.0f, textY),
-                        ImGui::GetColorU32(ImVec4(theme.text[0] * 0.74f, theme.text[1] * 0.74f,
-                                                  theme.text[2] * 0.74f, 1.0f)), it.label.c_str());
+                        ImGui::GetColorU32(ImVec4(bone.x * 0.72f, bone.y * 0.72f, bone.z * 0.72f, 1.0f)),
+                        it.label.c_str());
             if (!it.text.empty()) {
                 const ImVec2 size = ImGui::CalcTextSize(it.text.c_str());
                 dl->AddText(ImVec2(p.x + rowWidth - size.x - 12.0f, textY),
@@ -975,8 +1172,171 @@ void renderMenu() {
         }
 
         const bool selected = (i == g_menu.selectedIndex());
-        ImGui::PushID(static_cast<int>(i));
         const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float textY = p.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f;
+
+        // Scroll into view when keyboard navigation moves selection.
+        if (selected) {
+            static std::size_t shown = static_cast<std::size_t>(-1);
+            if (shown != i) {
+                shown = i;
+                ImGui::SetScrollHereY(0.42f);
+            }
+        }
+
+        // ---- Slider row with filled progress bar + direct mouse drag -----
+        if (it.kind == tw::ItemKind::Slider) {
+            const float valTextW = 52.0f * scale;
+            const float barW = std::clamp(rowWidth * 0.28f, 90.0f * scale, 165.0f * scale);
+            const float barX = p.x + rowWidth - valTextW - barW - 14.0f;
+            const float labelZoneW = std::max(60.0f, barX - p.x - 6.0f);
+
+            ImGui::PushID(static_cast<int>(i));
+            const bool labelClick = ImGui::InvisibleButton("##sld_lbl", ImVec2(labelZoneW, rowHeight));
+            const bool labelHover = ImGui::IsItemHovered();
+            const bool rightClick = ImGui::IsItemClicked(1);
+
+            ImGui::SetCursorScreenPos(ImVec2(barX - 4.0f, p.y));
+            ImGui::InvisibleButton("##sld_bar", ImVec2(barW + 8.0f, rowHeight));
+            const bool barActive = ImGui::IsItemActive();
+            const bool barHover = ImGui::IsItemHovered();
+            ImGui::PopID();
+            ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rowHeight));
+
+            if (labelClick) g_menu.select(i);
+            if (rightClick) { g_menu.select(i); g_menu.handleKey(tw::Key::Right); }
+            if (barActive) {
+                g_menu.select(i);
+                const float mx = io.MousePos.x;
+                const float t = std::clamp((mx - barX) / barW, 0.0f, 1.0f);
+                const float raw = it.minValue + t * (it.maxValue - it.minValue);
+                g_menu.setSliderDirect(i, raw);
+            }
+
+            if (selected) {
+                dl->AddRectFilled(p, ImVec2(p.x + rowWidth, p.y + rowHeight),
+                                  ImGui::GetColorU32(colour(theme.selected)), 4.0f);
+                dl->AddRectFilled(ImVec2(p.x, p.y + 2.0f), ImVec2(p.x + 3.0f, p.y + rowHeight - 2.0f),
+                                  ImGui::GetColorU32(gold), 1.5f);
+            } else if (labelHover || barHover) {
+                dl->AddRectFilled(p, ImVec2(p.x + rowWidth, p.y + rowHeight),
+                                  ImGui::GetColorU32(ImVec4(gold.x * 0.35f, gold.y * 0.25f, gold.z * 0.25f, 0.26f)), 4.0f);
+            }
+
+            dl->AddText(ImVec2(p.x + 12.0f, textY), ImGui::GetColorU32(selected ? bone : gold),
+                        it.label.c_str());
+
+            // Draw recessed slider track + filled bar + grab knob.
+            const float trackH = 7.0f * scale;
+            const float trackY = p.y + (rowHeight - trackH) * 0.5f;
+            const float denom = (it.maxValue > it.minValue) ? (it.maxValue - it.minValue) : 1.0f;
+            const float frac = std::clamp((items[i].value - it.minValue) / denom, 0.0f, 1.0f);
+            dl->AddRectFilled(ImVec2(barX, trackY), ImVec2(barX + barW, trackY + trackH),
+                              ImGui::GetColorU32(ImVec4(0.06f, 0.06f, 0.08f, 0.92f)), trackH * 0.5f);
+            dl->AddRect(ImVec2(barX, trackY), ImVec2(barX + barW, trackY + trackH),
+                        ImGui::GetColorU32(ImVec4(gold.x, gold.y, gold.z, 0.35f)), trackH * 0.5f);
+            if (frac > 0.005f) {
+                dl->AddRectFilled(ImVec2(barX, trackY),
+                                  ImVec2(barX + barW * frac, trackY + trackH),
+                                  ImGui::GetColorU32(barActive ? cyan : gold), trackH * 0.5f);
+            }
+            const float knobX = barX + barW * frac;
+            const float knobR = 5.5f * scale;
+            dl->AddCircleFilled(ImVec2(knobX, trackY + trackH * 0.5f), knobR,
+                                ImGui::GetColorU32(bone), 16);
+
+            const std::string valStr = tw::formatSliderValue(items[i].value, it.step);
+            const ImVec2 vs = ImGui::CalcTextSize(valStr.c_str());
+            dl->AddText(ImVec2(p.x + rowWidth - vs.x - 10.0f, textY),
+                        ImGui::GetColorU32(selected ? cyan : bone), valStr.c_str());
+            continue;
+        }
+
+        // ---- Selector row with clickable < and > buttons -----------------
+        if (it.kind == tw::ItemKind::Selector) {
+            const float arrowW = 22.0f * scale;
+            const float rightPad = 8.0f;
+            const char* optText = rowValue(it);
+            char countPrefix[32] = {};
+            if (it.options.size() > 6) {
+                std::snprintf(countPrefix, sizeof countPrefix, "%zu/%zu ",
+                              it.optionIndex + 1, it.options.size());
+            }
+            const ImVec2 optSz = ImGui::CalcTextSize(optText);
+            const float maxOptW = std::clamp(optSz.x + 14.0f, 70.0f * scale, rowWidth * 0.42f);
+            const float rArrowX = p.x + rowWidth - rightPad - arrowW;
+            const float optX = rArrowX - maxOptW - 3.0f;
+            const float lArrowX = optX - arrowW - 3.0f;
+            const float mainZoneW = std::max(50.0f, lArrowX - p.x - 4.0f);
+
+            ImGui::PushID(static_cast<int>(i));
+            const bool rowClick = ImGui::InvisibleButton("##sel_main", ImVec2(mainZoneW, rowHeight));
+            const bool rowHover = ImGui::IsItemHovered();
+
+            ImGui::SetCursorScreenPos(ImVec2(lArrowX, p.y + 2.0f));
+            const bool prevClick = ImGui::InvisibleButton("##sel_prev", ImVec2(arrowW, rowHeight - 4.0f));
+            const bool prevHover = ImGui::IsItemHovered();
+
+            ImGui::SetCursorScreenPos(ImVec2(optX, p.y + 2.0f));
+            const bool midClick = ImGui::InvisibleButton("##sel_mid", ImVec2(maxOptW, rowHeight - 4.0f));
+            const bool midHover = ImGui::IsItemHovered();
+
+            ImGui::SetCursorScreenPos(ImVec2(rArrowX, p.y + 2.0f));
+            const bool nextClick = ImGui::InvisibleButton("##sel_next", ImVec2(arrowW, rowHeight - 4.0f));
+            const bool nextHover = ImGui::IsItemHovered();
+            ImGui::PopID();
+            ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + rowHeight));
+
+            if (selected) {
+                dl->AddRectFilled(p, ImVec2(p.x + rowWidth, p.y + rowHeight),
+                                  ImGui::GetColorU32(colour(theme.selected)), 4.0f);
+                dl->AddRectFilled(ImVec2(p.x, p.y + 2.0f), ImVec2(p.x + 3.0f, p.y + rowHeight - 2.0f),
+                                  ImGui::GetColorU32(gold), 1.5f);
+            } else if (rowHover || prevHover || midHover || nextHover) {
+                dl->AddRectFilled(p, ImVec2(p.x + rowWidth, p.y + rowHeight),
+                                  ImGui::GetColorU32(ImVec4(gold.x * 0.35f, gold.y * 0.25f, gold.z * 0.25f, 0.26f)), 4.0f);
+            }
+
+            dl->AddText(ImVec2(p.x + 12.0f, textY), ImGui::GetColorU32(selected ? bone : gold),
+                        it.label.c_str());
+
+            if (countPrefix[0]) {
+                const ImVec2 cs = ImGui::CalcTextSize(countPrefix);
+                dl->AddText(ImVec2(lArrowX - cs.x - 6.0f, textY),
+                            ImGui::GetColorU32(ImVec4(bone.x * 0.55f, bone.y * 0.55f, bone.z * 0.55f, 1.0f)),
+                            countPrefix);
+            }
+
+            auto drawMiniBtn = [&](float bx, float bw, const char* txt, bool hov) {
+                const ImVec2 bmin(bx, p.y + 3.0f), bmax(bx + bw, p.y + rowHeight - 3.0f);
+                dl->AddRectFilled(bmin, bmax,
+                                  ImGui::GetColorU32(hov ? ImVec4(gold.x * 0.45f, gold.y * 0.35f, gold.z * 0.35f, 0.85f)
+                                                         : ImVec4(0.08f, 0.06f, 0.08f, 0.78f)), 3.0f);
+                dl->AddRect(bmin, bmax, ImGui::GetColorU32(ImVec4(gold.x, gold.y, gold.z, 0.35f)), 3.0f);
+                const ImVec2 ts = ImGui::CalcTextSize(txt);
+                dl->PushClipRect(bmin, bmax, true);
+                dl->AddText(ImVec2(bx + std::max(3.0f, (bw - ts.x) * 0.5f), textY),
+                            ImGui::GetColorU32(hov ? bone : gold), txt);
+                dl->PopClipRect();
+            };
+            drawMiniBtn(lArrowX, arrowW, "<", prevHover);
+            drawMiniBtn(optX, maxOptW, optText, midHover);
+            drawMiniBtn(rArrowX, arrowW, ">", nextHover);
+
+            if (prevClick) { g_menu.select(i); g_menu.handleKey(tw::Key::Left); }
+            else if (nextClick) { g_menu.select(i); g_menu.handleKey(tw::Key::Right); }
+            else if (midClick) {
+                g_menu.select(i);
+                g_menu.handleKey(it.applyOnChange ? tw::Key::Right : tw::Key::Select);
+            } else if (rowClick) {
+                if (selected) g_menu.handleKey(tw::Key::Select);
+                else g_menu.select(i);
+            }
+            continue;
+        }
+
+        // ---- Standard clickable row (Toggle, Action, Input) --------------
+        ImGui::PushID(static_cast<int>(i));
         ImGui::Selectable("##row", selected, ImGuiSelectableFlags_None,
                           ImVec2(rowWidth, rowHeight));
         const bool hovered = ImGui::IsItemHovered();
@@ -984,31 +1344,19 @@ void renderMenu() {
         const bool rightClick = ImGui::IsItemClicked(1);
         ImGui::PopID();
 
-        // Selection bar.
         if (selected) {
-            dl->AddRectFilled(ImVec2(p.x, p.y), ImVec2(p.x + rowWidth, p.y + rowHeight),
+            dl->AddRectFilled(p, ImVec2(p.x + rowWidth, p.y + rowHeight),
                               ImGui::GetColorU32(colour(theme.selected)), 4.0f);
-            dl->AddRectFilled(ImVec2(p.x, p.y + 2.0f), ImVec2(p.x + 2.5f, p.y + rowHeight - 2.0f),
-                              ImGui::GetColorU32(gold), 1.0f);
-            // The cursor is walked with the arrow keys, so the row it lands on has to be
-            // brought into view - otherwise Down past the bottom edge looks like the menu
-            // ended. Only when the selection changes, so the wheel is still the wheel.
-            static std::size_t shown = static_cast<std::size_t>(-1);
-            if (shown != i) {
-                shown = i;
-                ImGui::SetScrollHereY(0.42f);
-            }
+            dl->AddRectFilled(ImVec2(p.x, p.y + 2.0f), ImVec2(p.x + 3.0f, p.y + rowHeight - 2.0f),
+                              ImGui::GetColorU32(gold), 1.5f);
         } else if (hovered) {
-            dl->AddRectFilled(ImVec2(p.x, p.y), ImVec2(p.x + rowWidth, p.y + rowHeight),
-                              ImGui::GetColorU32(ImVec4(0.45f, 0.10f, 0.10f, 0.28f)), 4.0f);
+            dl->AddRectFilled(p, ImVec2(p.x + rowWidth, p.y + rowHeight),
+                              ImGui::GetColorU32(ImVec4(gold.x * 0.35f, gold.y * 0.25f, gold.z * 0.25f, 0.26f)), 4.0f);
         }
 
-        const float textY = p.y + (rowHeight - ImGui::GetTextLineHeight()) * 0.5f;
         dl->AddText(ImVec2(p.x + 12.0f, textY), ImGui::GetColorU32(selected ? bone : gold),
                     it.label.c_str());
 
-        // A text entry draws its own field instead of a value on the right: what is typed
-        // there is the name that will be spawned.
         if (it.kind == tw::ItemKind::Input) {
             const float fieldX = p.x + 12.0f + ImGui::CalcTextSize(it.label.c_str()).x + 14.0f;
             const float fieldW = p.x + rowWidth - 10.0f - fieldX;
@@ -1027,11 +1375,9 @@ void renderMenu() {
                 ImGui::PopID();
                 ImGui::PopStyleColor();
                 ImGui::PopStyleVar();
-                if (active) g_menu.select(i);          // typing here means working on this entry
+                if (active) g_menu.select(i);
                 if (changed) g_menu.setInputText(it.label, buf);
                 if (entered) {
-                    // The field gave the keyboard back and the name is committed; the
-                    // Enter is the "do it" that every other entry uses.
                     g_menu.setInputText(it.label, buf);
                     g_menu.select(i);
                     g_menu.handleKey(tw::Key::Select);
@@ -1042,32 +1388,86 @@ void renderMenu() {
             continue;
         }
 
-        const char* value = rowValue(it);
-        if (value && *value) {
-            const ImVec2 size = ImGui::CalcTextSize(value);
-            // ON is the theme's status colour and OFF its dimmed text: the colour that says
-            // "running" is the same one that says "this is what the camera is doing".
-            const ImU32 col = ImGui::GetColorU32(
-                it.kind == tw::ItemKind::Toggle
-                    ? (it.toggled ? colour(theme.status)
-                                  : ImVec4(theme.text[0] * 0.60f, theme.text[1] * 0.60f,
-                                           theme.text[2] * 0.60f, 1.0f))
-                    : gold);
-            dl->AddText(ImVec2(p.x + rowWidth - size.x - 12.0f, textY), col, value);
+        if (it.kind == tw::ItemKind::Toggle) {
+            // Pill switch + ON/OFF label on right; single click selects and toggles!
+            const float pillW = 36.0f * scale;
+            const float pillH = 16.0f * scale;
+            const float pillX = p.x + rowWidth - pillW - 10.0f;
+            const float pillY = p.y + (rowHeight - pillH) * 0.5f;
+            const ImVec4 trackCol = it.toggled
+                ? ImVec4(cyan.x * 0.80f, cyan.y * 0.80f, cyan.z * 0.80f, 0.92f)
+                : ImVec4(0.14f, 0.12f, 0.14f, 0.90f);
+            dl->AddRectFilled(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
+                              ImGui::GetColorU32(trackCol), pillH * 0.5f);
+            dl->AddRect(ImVec2(pillX, pillY), ImVec2(pillX + pillW, pillY + pillH),
+                        ImGui::GetColorU32(ImVec4(gold.x, gold.y, gold.z, 0.40f)), pillH * 0.5f);
+            const float r = (pillH * 0.5f) - 2.0f;
+            const float cx = it.toggled ? (pillX + pillW - pillH * 0.5f) : (pillX + pillH * 0.5f);
+            dl->AddCircleFilled(ImVec2(cx, pillY + pillH * 0.5f), r,
+                                ImGui::GetColorU32(it.toggled ? ImVec4(1, 1, 1, 1)
+                                                              : ImVec4(0.62f, 0.62f, 0.66f, 1.0f)), 16);
+
+            const char* stateTxt = it.toggled ? "ON" : "OFF";
+            const ImVec2 stSz = ImGui::CalcTextSize(stateTxt);
+            dl->AddText(ImVec2(pillX - stSz.x - 8.0f, textY),
+                        ImGui::GetColorU32(it.toggled ? cyan
+                                                      : ImVec4(bone.x * 0.52f, bone.y * 0.52f, bone.z * 0.52f, 1.0f)),
+                        stateTxt);
+
+            if (leftClick || rightClick) {
+                g_menu.select(i);
+                g_menu.handleKey(tw::Key::Select);
+            }
+            continue;
         }
 
-        if (leftClick) {
-            if (selected) g_menu.handleKey(tw::Key::Select);
-            else g_menu.select(i);
+        // Action row: draw a sleek [ Run ] pill badge on the right; single click runs it!
+        if (it.kind == tw::ItemKind::Action) {
+            const char* actTxt = "Run";
+            const ImVec2 asz = ImGui::CalcTextSize(actTxt);
+            const float bw = asz.x + 16.0f * scale;
+            const float bh = rowHeight - 6.0f;
+            const ImVec2 bmin(p.x + rowWidth - bw - 10.0f, p.y + 3.0f);
+            const ImVec2 bmax(bmin.x + bw, bmin.y + bh);
+            dl->AddRectFilled(bmin, bmax,
+                              ImGui::GetColorU32((hovered || selected)
+                                  ? ImVec4(gold.x * 0.42f, gold.y * 0.28f, gold.z * 0.28f, 0.88f)
+                                  : ImVec4(0.12f, 0.08f, 0.10f, 0.78f)), 4.0f);
+            dl->AddRect(bmin, bmax, ImGui::GetColorU32(ImVec4(gold.x, gold.y, gold.z, 0.45f)), 4.0f);
+            dl->AddText(ImVec2(bmin.x + (bw - asz.x) * 0.5f, textY),
+                        ImGui::GetColorU32((hovered || selected) ? bone : gold), actTxt);
+
+            if (leftClick) {
+                g_menu.select(i);
+                g_menu.handleKey(tw::Key::Select);
+            }
+            continue;
         }
-        if (rightClick && selected) g_menu.handleKey(tw::Key::Right);
     }
     ImGui::PopStyleVar();
-
     ImGui::EndChild();
 
+    // ---- Pinned Bottom Status Card + Hotkey Footer -----------------------
+    {
+        const ImVec2 fp = ImGui::GetCursorScreenPos();
+        const float fw = ImGui::GetContentRegionAvail().x;
+        dl->AddLine(fp, ImVec2(fp.x + fw, fp.y),
+                    ImGui::GetColorU32(ImVec4(gold.x, gold.y, gold.z, 0.45f)), 1.0f);
+        ImGui::Dummy(ImVec2(1.0f, 3.0f));
+        ImGui::PushStyleColor(ImGuiCol_Text, cyan);
+        ImGui::TextWrapped("> %s",
+                           g_menu.status().empty()
+                               ? "Ready. Click any control or use Arrows + Enter."
+                               : g_menu.status().c_str());
+        ImGui::PopStyleColor();
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(bone.x * 0.62f, bone.y * 0.62f, bone.z * 0.62f, 1.0f));
+        ImGui::TextUnformatted("Ins / F1: Menu   |   Click / Drag / Arrows   |   PgUp/PgDn: Section   |   F10: Panic Reset");
+        ImGui::PopStyleColor();
+    }
+
     ImGui::End();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
 }
 
 // Text centred on x, with a shadow one pixel down: the label hangs over whatever the game
@@ -1197,38 +1597,71 @@ void renderSpawnHologram() {
 void renderPhone() {
     if (!g_phone.visible()) return;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float width = (std::min)(320.0f, display.x * 0.88f);
+    const float width = (std::min)(330.0f, display.x * 0.88f);
     ImGui::SetNextWindowPos(ImVec2(display.x - 18.0f, display.y - 18.0f), ImGuiCond_Always, ImVec2(1, 1));
     ImGui::SetNextWindowSize(ImVec2(width, 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 18.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18, 18));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.035f,0.055f,0.07f,0.96f));
-    ImGui::Begin("##custom_phone", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
-                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::TextColored(ImVec4(0.31f,0.83f,0.83f,1), "CONTACTS");
-    ImGui::TextDisabled("Custom phone - experimental");
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 16.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 16));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.035f, 0.055f, 0.075f, 0.97f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.31f, 0.83f, 0.88f, 0.65f));
+    ImGui::Begin("##custom_phone", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::TextColored(ImVec4(0.35f, 0.88f, 0.92f, 1.0f), "TRIAD PDA  //  CONTACTS");
+    ImGui::SameLine(width - 42.0f);
+    if (ImGui::SmallButton("X##close_phone")) {
+        closePhone();
+        ImGui::End();
+        ImGui::PopStyleColor(2);
+        ImGui::PopStyleVar(2);
+        return;
+    }
+    ImGui::TextDisabled("Vehicle delivery & field contacts");
     ImGui::Separator();
-    ImGui::TextColored(g_phone.selection()==0 ? ImVec4(1,0.83f,0.38f,1) : ImVec4(.8f,.85f,.86f,1),
-                       "%s Vehicle service", g_phone.selection()==0 ? ">" : " ");
-    ImGui::Text("   < %s >", g_phone.vehicleLabel().c_str());
-    ImGui::TextDisabled("   Spawns a vehicle nearby; no valet NPC");
+
+    const bool sel0 = (g_phone.selection() == 0);
+    if (ImGui::Selectable(sel0 ? "> Vehicle service" : "  Vehicle service", sel0)) {
+        while (g_phone.selection() != 0) g_phone.move(-1);
+    }
+    if (ImGui::SmallButton("<##ph_prev")) g_phone.vehicleStep(-1);
+    ImGui::SameLine();
+    ImGui::Text("%s", g_phone.vehicleLabel().c_str());
+    ImGui::SameLine();
+    if (ImGui::SmallButton(">##ph_next")) g_phone.vehicleStep(1);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Deliver##ph_spawn")) {
+        if (g_phone.selectedVehicle().empty()) g_phone.setStatus("No vehicle model available");
+        else if (tw::game::PropBlocked()) g_phone.setStatus("Spawner blocked after fault; see menu");
+        else if (tw::game::PropPending()) g_phone.setStatus("Spawner busy; wait for it to finish");
+        else if (!tw::game::SpawnPlayerReady()) g_phone.setStatus("Enter the world first");
+        else if (tw::game::PropRequestVehicle(g_phone.selectedVehicle())) {
+            g_phoneWaiting = true;
+            g_phone.setStatus("Vehicle spawn requested; please wait");
+        } else {
+            g_phone.setStatus("Spawner busy or unavailable");
+        }
+    }
+    ImGui::TextDisabled("  Spawns selected vehicle nearby");
     ImGui::Spacing();
-    ImGui::TextColored(g_phone.selection()==1 ? ImVec4(1,0.83f,0.38f,1) : ImVec4(.8f,.85f,.86f,1),
-                       "%s Other contacts", g_phone.selection()==1 ? ">" : " ");
-    ImGui::TextDisabled("   Not available yet");
+
+    const bool sel1 = (g_phone.selection() == 1);
+    if (ImGui::Selectable(sel1 ? "> Other contacts" : "  Other contacts", sel1)) {
+        while (g_phone.selection() != 1) g_phone.move(1);
+    }
+    ImGui::TextDisabled("  Not available yet");
     ImGui::Separator();
-    ImGui::TextWrapped("%s",g_phone.status().c_str());
+    ImGui::TextWrapped("%s", g_phone.status().c_str());
     const char* animStatus = g_phoneAnimAttempt ? tw::game::AnimationStatus() : g_phoneAnimNote.c_str();
     ImGui::TextDisabled("Animation: %s", animStatus);
-    ImGui::TextDisabled("Up/Down  |  Left/Right  |  Enter");
-    ImGui::TextDisabled("Backspace / Esc / F10 closes");
+    ImGui::TextDisabled("D-Pad / Arrows / Mouse  |  Backspace / Esc closes");
     ImGui::End();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(2);
 }
 
 void renderFrame() {
     const bool menuOn = g_menu.visible();
+    ImGui::GetIO().MouseDrawCursor = menuOn || g_phone.visible();
     // The APPEARANCE rows write g_style directly, so the only way to notice a change is to
     // compare. Saving is debounced inside saveStyleIfDirty.
     {
@@ -1317,16 +1750,21 @@ HRESULT STDMETHODCALLTYPE hkPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
             }
         }
         if (g_syncState) g_syncState();   // hotkeys can change what the menu shows
+        // Keep game input blocked whenever the menu or phone overlay is open so mouse
+        // clicks / drags / wheel never fire weapons or spin the camera underneath.
+        if ((g_menu.visible() || g_phone.visible()) && !tw::game::InputBlockReady()) {
+            tw::game::InputBlockInstall(GetModuleHandleW(nullptr));
+        }
+        tw::game::InputBlockMenuSetActive(g_menu.visible());
         // The camera thread reads the keyboard directly, so it has to be told when the
         // menu is the one using it - otherwise typing a name in Spawn Ped would also fly
         // the camera, spawn the hotkey ped and toggle noclip.
         tw::game::FreeCamSetMenuOpen(g_menu.visible() || g_phone.visible());
         drainJobs();   // run queued actions on the game thread, then show results
         tw::game::AnimationTick();
-        // The sky override is a per-frame job rather than a queued one: the game picks its
-        // own sky whenever it likes, so the chosen variant is asked for again every frame
-        // it moves. The colour needs no tick - it is drawn with the menu's own frame.
         tw::game::SkyTick();
+        tw::game::GameplayModsTick();
+        tw::game::RenderTweakerTick();
         // Camera actions are carried out by the camera thread, so their answer arrives on
         // its own schedule; whenever one lands it takes the status line.
         {
@@ -1488,6 +1926,7 @@ void buildMenu() {
     hooks.weatherAmount = []() { return tw::game::WeatherAmount(); };
     hooks.weatherChance = []() { return tw::game::WeatherChance(); };
     hooks.weatherWetness = []() { return tw::game::WeatherWetness(); };
+    hooks.weatherInterval = []() { return tw::game::WeatherInterval(); };
     hooks.weatherLocked = []() { return tw::game::WeatherLocked(); };
     // The sky. The settings object is shared with the K and Y hotkeys and with the tick
     // in freecam_sky.cpp, so a switch made in the menu and one made on the keyboard are
@@ -1599,15 +2038,17 @@ void buildMenu() {
     // The spawner's own state, so a spawner that has switched itself off after a fault is
     // visible in the menu instead of only in the log.
     hooks.spawnerStatus = []() {
-        if (tw::game::SpawnBlocked()) return std::string("blocked - R resets");
-        if (tw::game::SpawnPending()) return std::string("working...");
+        if (tw::game::SpawnBlocked() || tw::game::PropBlocked()) return std::string("blocked - R resets");
+        if (tw::game::SpawnPending() || tw::game::PropPending()) return std::string("working...");
         const std::string s = tw::game::SpawnStatusCopy();
         return s.empty() ? std::string("ready") : s;
     };
     hooks.resetSpawner = []() {
         tw::game::SpawnClearFault();
-        return tw::game::SpawnBlocked() ? std::string("Spawner: still blocked")
-                                        : std::string("Spawner: reset - one more spawn allowed");
+        tw::game::PropClearFault();
+        return (tw::game::SpawnBlocked() || tw::game::PropBlocked())
+                   ? std::string("Spawner: still blocked")
+                   : std::string("Spawner: reset - NPC & prop spawner ready");
     };
     // The model list: one row starts a scan of the installed game data (in the background,
     // because it reads a lot), and one shows what the list holds now.
@@ -1765,6 +2206,94 @@ void buildMenu() {
     };
     hooks.fov = []() { return tw::game::FreeCamFov(); };
 
+    // ---- Sleeping Dogs Gameplay & RenderTweaker ports --------------------
+    hooks.setGameplayFov = [](float deg) { return tw::game::RenderSetGameplayFov(deg); };
+    hooks.gameplayFov = []() { return tw::game::RenderGameplayFov(); };
+    hooks.setGameplayFovLock = [](bool on) { return tw::game::RenderSetGameplayFovOverride(on); };
+    hooks.gameplayFovLocked = []() { return tw::game::RenderGameplayFovOverride(); };
+    hooks.resetGameplayFov = []() { return tw::game::RenderResetGameplayFov(); };
+
+    hooks.setClockHour = [](float h) { return tw::game::GameplaySetClockHour(h); };
+    hooks.clockHour = []() { return tw::game::GameplayClockHour(); };
+    hooks.setClockSpeed = [](float s) { return tw::game::GameplaySetClockSpeed(s); };
+    hooks.clockSpeed = []() { return tw::game::GameplayClockSpeed(); };
+    hooks.setClockFrozen = [](bool on) { return tw::game::GameplaySetClockFrozen(on); };
+    hooks.clockFrozen = []() { return tw::game::GameplayClockFrozen(); };
+    hooks.setWindSpeed = [](float mps) { return tw::game::GameplaySetWindSpeed(mps); };
+    hooks.windSpeed = []() { return tw::game::GameplayWindSpeed(); };
+    hooks.setWindDirection = [](float deg) { return tw::game::GameplaySetWindDirectionDeg(deg); };
+    hooks.windDirection = []() { return tw::game::GameplayWindDirectionDeg(); };
+    hooks.setSimSpeed = [](float s) { return tw::game::GameplaySetSimSpeed(s); };
+    hooks.simSpeed = []() { return tw::game::GameplaySimSpeed(); };
+    hooks.setSimPaused = [](bool on) { return tw::game::GameplaySetSimPaused(on); };
+    hooks.simPaused = []() { return tw::game::GameplaySimPaused(); };
+
+    hooks.playerHealthSummary = []() { return tw::game::GameplayPlayerHealthSummary(); };
+    hooks.setGodMode = [](bool on) { return tw::game::GameplaySetGodMode(on); };
+    hooks.godMode = []() { return tw::game::GameplayGodMode(); };
+    hooks.refillHealth = []() { return tw::game::GameplayRefillHealth(); };
+    hooks.setMaxHealth = [](float hp) { return tw::game::GameplaySetMaxHealth(hp); };
+    hooks.maxHealth = []() { return tw::game::GameplayMaxHealth(); };
+    hooks.setInfiniteAmmo = [](bool on) { return tw::game::GameplaySetInfiniteAmmo(on); };
+    hooks.infiniteAmmo = []() { return tw::game::GameplayInfiniteAmmo(); };
+    hooks.refillAmmo = []() { return tw::game::GameplayRefillAmmo(); };
+
+    hooks.policeSummary = []() { return tw::game::GameplayHeatSummary(); };
+    hooks.setNeverWanted = [](bool on) { return tw::game::GameplaySetNeverWanted(on); };
+    hooks.neverWanted = []() { return tw::game::GameplayNeverWanted(); };
+    hooks.setCopsEnabled = [](bool on) { return tw::game::GameplaySetCopsEnabled(on); };
+    hooks.copsEnabled = []() { return tw::game::GameplayCopsEnabled(); };
+    hooks.clearPoliceHeat = []() { return tw::game::GameplayClearHeat(); };
+    hooks.setHeatLevel = [](int lvl) { return tw::game::GameplaySetHeatLevel(lvl); };
+    hooks.heatLevel = []() { return tw::game::GameplayHeatLevel(); };
+    hooks.setAmbientPeds = [](bool on) { return tw::game::GameplaySetAmbientPeds(on); };
+    hooks.ambientPeds = []() { return tw::game::GameplayAmbientPeds(); };
+    hooks.setTrafficEnabled = [](bool on) { return tw::game::GameplaySetTrafficEnabled(on); };
+    hooks.trafficEnabled = []() { return tw::game::GameplayTrafficEnabled(); };
+    hooks.setTrafficDensity = [](float mult) { return tw::game::GameplaySetTrafficDensity(mult); };
+    hooks.trafficDensity = []() { return tw::game::GameplayTrafficDensity(); };
+    hooks.clearTraffic = []() { return tw::game::GameplayClearTraffic(); };
+
+    hooks.vehicleSummary = []() { return tw::game::GameplayVehicleStatus(); };
+    hooks.repairVehicle = []() { return tw::game::GameplayRepairVehicle(); };
+    hooks.setVehicleGodMode = [](bool on) { return tw::game::GameplaySetVehicleGodMode(on); };
+    hooks.vehicleGodMode = []() { return tw::game::GameplayVehicleGodMode(); };
+    hooks.flipVehicle = []() { return tw::game::GameplayFlipVehicle(); };
+
+    hooks.playerCoords = []() { return tw::game::GameplayPlayerCoords(); };
+    hooks.travelToWaypoint = []() { return tw::game::GameplayTravelToWaypoint(); };
+    hooks.travelToFreeCam = []() { return tw::game::GameplayTravelToFreeCam(); };
+    hooks.saveBookmark = []() { return tw::game::GameplaySaveBookmark(); };
+    hooks.travelToBookmark = []() { return tw::game::GameplayTravelToBookmark(); };
+    hooks.stepForward = []() { return tw::game::GameplayStepForward(10.0f); };
+    hooks.stepUp = []() { return tw::game::GameplayStepUp(5.0f); };
+
+    hooks.setHudVisible = [](bool on) { return tw::game::RenderSetHudVisible(on); };
+    hooks.hudVisible = []() { return tw::game::RenderHudVisible(); };
+    hooks.setMinimapVisible = [](bool on) { return tw::game::RenderSetMinimapVisible(on); };
+    hooks.minimapVisible = []() { return tw::game::RenderMinimapVisible(); };
+    hooks.setHealthBarVisible = [](bool on) { return tw::game::RenderSetHealthBarVisible(on); };
+    hooks.healthBarVisible = []() { return tw::game::RenderHealthBarVisible(); };
+    hooks.setDamageIndicators = [](bool on) { return tw::game::RenderSetDamageIndicators(on); };
+    hooks.damageIndicators = []() { return tw::game::RenderDamageIndicators(); };
+    hooks.setRenderFeature = [](int idx, bool on) {
+        if (idx < 0 || idx >= static_cast<int>(tw::game::RenderFeature::Count))
+            return std::string("Render feature out of range");
+        return tw::game::RenderSetFeatureEnabled(static_cast<tw::game::RenderFeature>(idx), on);
+    };
+    hooks.renderFeatureEnabled = [](int idx) {
+        if (idx < 0 || idx >= static_cast<int>(tw::game::RenderFeature::Count)) return false;
+        return tw::game::RenderFeatureEnabled(static_cast<tw::game::RenderFeature>(idx));
+    };
+    hooks.setLodScale = [](float s) { return tw::game::RenderSetLodScale(s); };
+    hooks.lodScale = []() { return tw::game::RenderLodScale(); };
+    hooks.resetRenderAll = []() {
+        const std::string r = tw::game::RenderResetAll();
+        g_menu.setValue("Gameplay FOV (degrees)", tw::game::RenderGameplayFov());
+        g_menu.setValue("LOD distance scale", tw::game::RenderLodScale());
+        return r;
+    };
+
     // The path: record, play, stop and forget, plus the speed ladder the arrows walk. The
     // labels are built from the core's own ladder, so the menu cannot offer a speed the
     // playback code does not have.
@@ -1822,8 +2351,8 @@ void buildMenu() {
             std::snprintf(buf, sizeof buf, "%d recorded", tw::game::FreeCamKeyframeCount());
             g_menu.setInfo("Keyframes", buf);
             std::string spawner;
-            if (tw::game::SpawnBlocked()) spawner = "blocked - R resets";
-            else if (tw::game::SpawnPending()) spawner = "working...";
+            if (tw::game::SpawnBlocked() || tw::game::PropBlocked()) spawner = "blocked - R resets";
+            else if (tw::game::SpawnPending() || tw::game::PropPending()) spawner = "working...";
             else {
                 spawner = tw::game::SpawnStatusCopy();
                 if (spawner.empty()) spawner = "ready";
@@ -1831,11 +2360,53 @@ void buildMenu() {
             g_menu.setInfo("Spawner", spawner);
         }
         g_menu.setOptionIndex("Noclip speed", static_cast<std::size_t>(tw::game::NoclipSpeedIndex()));
-        // The weather has its own controls outside the menu - the preset selector and
-        // the sliders write the same fields the game reads - so keep the lock toggle
-        // honest. The skydome list only exists once the world has loaded, and
-        // setOptions is a no-op once it matches, so this costs nothing per frame.
         g_menu.setToggled("Lock weather", tw::game::WeatherLocked());
+        g_menu.setToggled("Preview the prop", tw::game::HologramPropMode());
+        g_menu.setInfo("Worn now", tw::game::WardrobeStatus());
+
+        // Sync Sleeping Dogs Gameplay & RenderTweaker rows when the menu is open.
+        if (g_menu.visible()) {
+            g_menu.setToggled("Lock gameplay FOV", tw::game::RenderGameplayFovOverride());
+            g_menu.setToggled("Freeze daylight clock", tw::game::GameplayClockFrozen());
+            g_menu.setToggled("Pause simulation", tw::game::GameplaySimPaused());
+
+            g_menu.setInfo("Player health", tw::game::GameplayPlayerHealthSummary());
+            g_menu.setToggled("God mode (invulnerable)", tw::game::GameplayGodMode());
+            g_menu.setToggled("Infinite ammo", tw::game::GameplayInfiniteAmmo());
+
+            g_menu.setInfo("Police status", tw::game::GameplayHeatSummary());
+            g_menu.setToggled("Never wanted (ignore player)", tw::game::GameplayNeverWanted());
+            g_menu.setToggled("Police system", tw::game::GameplayCopsEnabled());
+            g_menu.setToggled("Ambient pedestrians", tw::game::GameplayAmbientPeds());
+            g_menu.setToggled("Street traffic", tw::game::GameplayTrafficEnabled());
+
+            g_menu.setInfo("Current vehicle", tw::game::GameplayVehicleStatus());
+            g_menu.setToggled("Indestructible vehicle", tw::game::GameplayVehicleGodMode());
+
+            g_menu.setInfo("Player coordinates", tw::game::GameplayPlayerCoords());
+
+            g_menu.setToggled("HUD overlay", tw::game::RenderHudVisible());
+            g_menu.setToggled("Minimap", tw::game::RenderMinimapVisible());
+            g_menu.setToggled("Health meter", tw::game::RenderHealthBarVisible());
+            g_menu.setToggled("Damage indicators", tw::game::RenderDamageIndicators());
+            static const char* const kFeatLabels[] = {
+                "Post-processing (PostFX)",
+                "Depth of field (DOF)",
+                "Ambient occlusion (AO)",
+                "Motion blur",
+                "Dynamic lights",
+                "World scenery",
+                "Wireframe scenery",
+                "Double-sided scenery",
+                "Native 100% render scale",
+                "Ocean & water surface",
+                "Exterior world",
+            };
+            for (int f = 0; f < static_cast<int>(tw::game::RenderFeature::Count); ++f) {
+                g_menu.setToggled(kFeatLabels[f],
+                                  tw::game::RenderFeatureEnabled(static_cast<tw::game::RenderFeature>(f)));
+            }
+        }
         // The sky: the keys switch the override and cycle the variants, and the list only
         // exists once the world has loaded. setOptions and setToggled are no-ops when the
         // value already matches, so this costs nothing on a quiet frame.

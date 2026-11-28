@@ -17,10 +17,20 @@ WHAT WAS ADDED
                                           over the JSON tree - unit tested in tests/
     json_util.h                           the menu's JSON reader/writer (from the menu's
                                           own repository), vendored so the rules build
-    patched/menu_core.h                   DebugHooks gains setFreeCam and spawnNpcInFront
-    patched/menu_core.cpp                 the "Free Camera" toggle, and the NPC model /
-                                          attitude / spawn items
-    patched/win_menu.cpp                  wires the hooks and includes the new modules
+    freecam_wardrobe.h / .cpp             the wardrobe outfit / top / pants mixer
+    freecam_sd_gameplay.h / .cpp          Sleeping Dogs gameplay ports (SD-ModMenu /
+                                          TheoryEngine): God mode, health/ammo, daylight
+                                          clock/wind/sim speed, police heat & traffic,
+                                          vehicle repair/flip/invulnerability, GPS waypoint
+                                          & bookmark fast travel
+    freecam_render_tweaker.h / .cpp       Sleeping Dogs RenderTweaker & Camera-Mod ports:
+                                          Gameplay FOV override, HUD/minimap/health/damage
+                                          toggles, 11 RenderFrameFeatures toggles, LOD scale
+    patched/menu_core.h                   DebugHooks, collapsible sections, slider precision,
+                                          rainbow accent, and Sleeping Dogs menu sections
+    patched/menu_core.cpp                 builds the menu model and section hierarchy
+    patched/win_menu.cpp                  redesigned ImGui overlay, search filter, interactive
+                                          pill/slider/selector controls, input blocking & hooks
 
 Nothing else in the menu changed.
 

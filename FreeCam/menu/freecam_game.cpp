@@ -1313,6 +1313,8 @@ void BeginHotkeyFrame() {
     g_slowerKey.NewFrame();
     g_fasterKey.NewFrame();
     g_spawnKey.NewFrame();
+    g_propKey.NewFrame();
+    g_propModelKey.NewFrame();
     g_modelKey.NewFrame();
     g_sideKey.NewFrame();
     g_playerKey.NewFrame();
@@ -2469,6 +2471,14 @@ bool FreeCamCameraMatrices(fc_mat *view, fc_mat *proj, int *transposed) {
         if (g_shot.seq == before) return true;          // nothing changed under us
     }
     return false;
+}
+
+bool FreeCamCurrentPosition(float outPos[3]) {
+    if (!outPos || !g_live) return false;
+    outPos[0] = g_state.pos[0];
+    outPos[1] = g_state.pos[1];
+    outPos[2] = g_state.pos[2];
+    return true;
 }
 
 std::string FreeCamSetActive(bool on) {

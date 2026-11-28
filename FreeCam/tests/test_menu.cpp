@@ -16,6 +16,7 @@
 #include "../menu/patched/menu_core.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -1955,6 +1956,207 @@ void testMenuAccessibility() {
     check(!key.update(false, 5001) && key.update(true, 5002), "release resets repeat");
 }
 
+void testSliderFormattingAndDrag() {
+    check(tw::formatSliderValue(30.0f, 1.0f) == "30", "integer step formats without decimals");
+    check(tw::formatSliderValue(90.0f, 30.0f) == "90", "30s step formats as integer");
+    check(tw::formatSliderValue(1.2f, 0.1f) == "1.2", "0.1 step formats with 1 decimal");
+    check(tw::formatSliderValue(0.55f, 0.05f) == "0.55", "0.05 step formats with 2 decimals");
+    check(tw::formatSliderValue(-0.000001f, 0.05f) == "0.00", "near-zero normalizes -0.00");
+
+    tw::Menu menu;
+    menu.setVisible(true);
+    tw::DebugHooks hooks;
+    float lastRain = -1.0f;
+    hooks.setFreeCam = [](bool) { return std::string("ok"); };
+    hooks.setWeatherAmount = [&lastRain](float v) { lastRain = v; return std::string("rain"); };
+    hooks.weatherAmount = []() { return 0.4f; };
+    hooks.setWeatherInterval = [](int) { return std::string("every"); };
+    hooks.weatherInterval = []() { return 180; };
+    tw::buildDebugMenu(menu, hooks);
+
+    const tw::MenuItem* every = menu.item("Weather change interval");
+    check(every && std::fabs(every->value - 180.0f) < 0.01f,
+          "weather interval starts at hooks.weatherInterval()");
+
+    std::size_t rainIdx = 0;
+    for (std::size_t i = 0; i < menu.items().size(); ++i) {
+        if (menu.items()[i].label == "Rain amount") { rainIdx = i; break; }
+    }
+    check(menu.setSliderDirect(rainIdx, 1.34f), "direct drag updates slider");
+    check(std::fabs(menu.item("Rain amount")->value - 1.3f) < 0.001f, "direct drag snaps to step");
+    check(std::fabs(lastRain - 1.3f) < 0.001f, "direct drag invokes onChange");
+    check(!menu.setSliderDirect(rainIdx, 1.31f), "sub-step drag is a no-op");
+    check(menu.setValue("Rain amount", 0.7f) &&
+          std::fabs(menu.item("Rain amount")->value - 0.7f) < 0.001f,
+          "setValue updates slider without firing callback");
+}
+
+void testCollapsibleSections() {
+    tw::Menu menu;
+    menu.setVisible(true);
+    tw::MenuItem h1; h1.header = true; h1.label = "ALPHA"; menu.addItem(h1);
+    tw::MenuItem r1; r1.label = "Alpha row"; menu.addItem(r1);
+    tw::MenuItem h2; h2.header = true; h2.label = "BETA"; menu.addItem(h2);
+    tw::MenuItem r2; r2.label = "Beta row"; menu.addItem(r2);
+
+    menu.select(0);
+    check(menu.items()[menu.selectedIndex()].label == "Alpha row", "starts on Alpha row");
+    check(!menu.isSectionCollapsed(0) && !menu.isItemHidden(1), "ALPHA starts expanded");
+    check(menu.toggleSectionCollapsed(0), "collapsing ALPHA succeeds");
+    check(menu.isSectionCollapsed(0) && menu.isItemHidden(1), "Alpha row is hidden when ALPHA folded");
+    check(menu.items()[menu.selectedIndex()].label == "Beta row",
+          "collapsing active section advances cursor to next visible row");
+
+    menu.handleKey(tw::Key::Down);
+    check(menu.items()[menu.selectedIndex()].label == "Beta row",
+          "Down wraps around folded ALPHA back to Beta row");
+
+    check(menu.selectSection(0), "selectSection on folded ALPHA unfolds and selects it");
+    check(!menu.isSectionCollapsed(0) &&
+          menu.items()[menu.selectedIndex()].label == "Alpha row",
+          "ALPHA is unfolded and selected");
+
+    menu.setAllSectionsCollapsed(true);
+    check(menu.isSectionCollapsed(0) && menu.isSectionCollapsed(2), "Fold all collapses every section");
+    menu.setAllSectionsCollapsed(false);
+    check(!menu.isSectionCollapsed(0) && !menu.isSectionCollapsed(2), "Expand all opens every section");
+}
+
+void testRainbowAppearance() {
+    tw::MenuStyle style;
+    check(!style.rainbow(), "rainbow accent is off by default");
+    check(style.save().find("rainbow") == std::string::npos,
+          "default save string omits rainbow key for backward compatibility");
+
+    style.setRainbow(true);
+    check(style.rainbow(), "setRainbow enables rainbow accent");
+    const std::string saved = style.save();
+    check(saved.find("rainbow=1") != std::string::npos, "rainbow=1 is persisted when enabled");
+
+    tw::MenuStyle loaded;
+    check(loaded.load(saved) && loaded.rainbow(), "load restores rainbow=1");
+
+    const tw::MenuColours c0 = style.effectiveColours(0.0f);
+    const tw::MenuColours c1 = style.effectiveColours(0.35f);
+    check(std::fabs(c0.accent[0] - c1.accent[0]) > 0.05f ||
+          std::fabs(c0.accent[1] - c1.accent[1]) > 0.05f,
+          "effectiveColours shifts hue across phases when rainbow is active");
+
+    check(style.reset() && !style.rainbow(), "reset clears rainbow accent");
+}
+
+void testSleepingDogsSections() {
+    tw::Menu menu;
+    menu.setVisible(true);
+    tw::DebugHooks hooks;
+    bool god = false, infAmmo = false, neverWanted = false, vehGod = false, hud = true;
+    bool fovLock = false, clockFrz = false, simPause = false;
+    float gfov = 55.0f, clockHr = 12.0f, simSpd = 1.0f, lod = 30.0f, maxHp = 400.0f, density = 1.0f;
+    int heat = 0, featCalls = 0, repairs = 0, travels = 0, resets = 0;
+
+    hooks.setFreeCam = [](bool) { return std::string("fc"); };
+    hooks.setGameplayFov = [&](float v) { gfov = v; return std::string("gfov"); };
+    hooks.gameplayFov = [&]() { return gfov; };
+    hooks.setGameplayFovLock = [&](bool on) { fovLock = on; return std::string("lock"); };
+    hooks.gameplayFovLocked = [&]() { return fovLock; };
+    hooks.resetGameplayFov = [&]() { gfov = 55.0f; return std::string("rstfov"); };
+
+    hooks.setClockHour = [&](float h) { clockHr = h; return std::string("hr"); };
+    hooks.clockHour = [&]() { return clockHr; };
+    hooks.setClockFrozen = [&](bool on) { clockFrz = on; return std::string("frz"); };
+    hooks.clockFrozen = [&]() { return clockFrz; };
+    hooks.setSimSpeed = [&](float s) { simSpd = s; return std::string("sim"); };
+    hooks.simSpeed = [&]() { return simSpd; };
+    hooks.setSimPaused = [&](bool on) { simPause = on; return std::string("pause"); };
+    hooks.simPaused = [&]() { return simPause; };
+
+    hooks.playerHealthSummary = []() { return std::string("400 / 400"); };
+    hooks.setGodMode = [&](bool on) { god = on; return std::string("god"); };
+    hooks.godMode = [&]() { return god; };
+    hooks.refillHealth = []() { return std::string("healed"); };
+    hooks.setMaxHealth = [&](float v) { maxHp = v; return std::string("maxhp"); };
+    hooks.maxHealth = [&]() { return maxHp; };
+    hooks.setInfiniteAmmo = [&](bool on) { infAmmo = on; return std::string("ammo"); };
+    hooks.infiniteAmmo = [&]() { return infAmmo; };
+    hooks.refillAmmo = []() { return std::string("refilled"); };
+
+    hooks.policeSummary = []() { return std::string("Heat 0"); };
+    hooks.setNeverWanted = [&](bool on) { neverWanted = on; return std::string("nw"); };
+    hooks.neverWanted = [&]() { return neverWanted; };
+    hooks.setHeatLevel = [&](int lvl) { heat = lvl; return std::string("heat"); };
+    hooks.heatLevel = [&]() { return heat; };
+    hooks.setTrafficDensity = [&](float d) { density = d; return std::string("td"); };
+    hooks.trafficDensity = [&]() { return density; };
+    hooks.clearTraffic = []() { return std::string("cleared"); };
+
+    hooks.vehicleSummary = []() { return std::string("Bisai"); };
+    hooks.repairVehicle = [&]() { ++repairs; return std::string("repaired"); };
+    hooks.setVehicleGodMode = [&](bool on) { vehGod = on; return std::string("vgod"); };
+    hooks.vehicleGodMode = [&]() { return vehGod; };
+    hooks.flipVehicle = []() { return std::string("flipped"); };
+
+    hooks.playerCoords = []() { return std::string("10, 20, 30"); };
+    hooks.travelToWaypoint = [&]() { ++travels; return std::string("wp"); };
+    hooks.saveBookmark = []() { return std::string("saved"); };
+    hooks.travelToBookmark = [&]() { ++travels; return std::string("bkm"); };
+
+    hooks.setHudVisible = [&](bool on) { hud = on; return std::string("hud"); };
+    hooks.hudVisible = [&]() { return hud; };
+    hooks.setRenderFeature = [&](int, bool) { ++featCalls; return std::string("feat"); };
+    hooks.renderFeatureEnabled = [](int) { return true; };
+    hooks.setLodScale = [&](float s) { lod = s; return std::string("lod"); };
+    hooks.lodScale = [&]() { return lod; };
+    hooks.resetRenderAll = [&]() { ++resets; return std::string("rstrender"); };
+
+    tw::buildDebugMenu(menu, hooks);
+
+    check(hasHeader(menu, "PLAYER & COMBAT"), "PLAYER & COMBAT header present");
+    check(hasHeader(menu, "POLICE & TRAFFIC"), "POLICE & TRAFFIC header present");
+    check(hasHeader(menu, "VEHICLE"), "VEHICLE header present");
+    check(hasHeader(menu, "FAST TRAVEL"), "FAST TRAVEL header present");
+    check(hasHeader(menu, "RENDER & HUD"), "RENDER & HUD header present");
+
+    selectLabel(menu, "God mode (invulnerable)");
+    menu.handleKey(tw::Key::Select);
+    check(god, "God mode toggle activates callback");
+
+    selectLabel(menu, "Infinite ammo");
+    menu.handleKey(tw::Key::Select);
+    check(infAmmo, "Infinite ammo toggle activates callback");
+
+    selectLabel(menu, "Never wanted (ignore player)");
+    menu.handleKey(tw::Key::Select);
+    check(neverWanted, "Never wanted toggle activates callback");
+
+    selectLabel(menu, "Police heat level");
+    menu.handleKey(tw::Key::Right);
+    check(heat == 1, "Police heat slider increments");
+
+    selectLabel(menu, "Repair current vehicle");
+    menu.handleKey(tw::Key::Select);
+    check(repairs == 1, "Repair vehicle action runs");
+
+    selectLabel(menu, "Indestructible vehicle");
+    menu.handleKey(tw::Key::Select);
+    check(vehGod, "Indestructible vehicle toggle runs");
+
+    selectLabel(menu, "Move to map waypoint (GPS)");
+    menu.handleKey(tw::Key::Select);
+    check(travels == 1, "GPS waypoint fast travel runs");
+
+    selectLabel(menu, "HUD overlay");
+    menu.handleKey(tw::Key::Select);
+    check(!hud, "HUD overlay toggle flips off");
+
+    selectLabel(menu, "Depth of field (DOF)");
+    menu.handleKey(tw::Key::Select);
+    check(featCalls == 1, "RenderTweaker DOF toggle invokes setRenderFeature");
+
+    selectLabel(menu, "Reset render & HUD tweaks");
+    menu.handleKey(tw::Key::Select);
+    check(resets == 1, "Reset render & HUD tweaks runs");
+}
+
 }  // namespace
 
 int main() {
@@ -1974,6 +2176,10 @@ int main() {
     testPhoneTrialMenu();
     testCustomPhone();
     testMenuAccessibility();
+    testSliderFormattingAndDrag();
+    testCollapsibleSections();
+    testRainbowAppearance();
+    testSleepingDogsSections();
     testFramePacer();
     testBodyguardMenu();
     testSectionJump();

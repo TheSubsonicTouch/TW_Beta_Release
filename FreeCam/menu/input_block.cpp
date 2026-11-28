@@ -17,7 +17,7 @@ namespace tw {
 namespace game {
 namespace {
 
-volatile LONG g_blocked = 0; // bit 0 camera, bit 1 animation, bit 2 phone
+volatile LONG g_blocked = 0; // bit 0 camera, bit 1 animation, bit 2 phone, bit 3 menu
 char          g_status[256] = "not installed";
 volatile LONG g_installing = 0;
 int           g_iatCount = 0;
@@ -33,7 +33,7 @@ extern "C" HRESULT WINAPI TW_RealDirectInput8Create(HINSTANCE, DWORD, REFIID, LP
 // filter is written in those. The virtual-key list is for the polling functions.
 
 bool DikAllowed(unsigned code) {
-    if (g_blocked & 4) return false;
+    if (g_blocked & (4 | 8)) return false;
     switch (code) {
         case DIK_ESCAPE:
         case DIK_TAB:
@@ -57,7 +57,7 @@ bool DikAllowed(unsigned code) {
 }
 
 bool VkAllowed(int vk) {
-    if (g_blocked & 4) return false;
+    if (g_blocked & (4 | 8)) return false;
     if (vk < 0 || vk > 255) return true;      // not a key we know: leave it alone
     switch (vk) {
         case VK_ESCAPE:
@@ -319,6 +319,7 @@ bool PatchGameImport(const char* dllName, const char* fnName, void* replacement,
 
             DWORD oldProtect = 0;
             auto** slot = reinterpret_cast<void**>(&slots->u1.Function);
+            if (*slot == replacement) return true;  // already redirected; never overwrite *saved
             if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &oldProtect)) return false;
             if (saved) *saved = *slot;
             *slot = replacement;
@@ -343,6 +344,10 @@ void InputBlockAnimationSetActive(bool on) {
 
 void InputBlockPhoneSetActive(bool on) {
     if (on) InterlockedOr(&g_blocked, 4); else InterlockedAnd(&g_blocked, ~4L);
+}
+
+void InputBlockMenuSetActive(bool on) {
+    if (on) InterlockedOr(&g_blocked, 8); else InterlockedAnd(&g_blocked, ~8L);
 }
 
 bool InputBlockSwallowMessage(UINT msg) {

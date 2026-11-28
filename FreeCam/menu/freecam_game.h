@@ -126,5 +126,8 @@ int   FreeCamPlaySpeedIndex();
 // snapshot rather than a live view.
 bool FreeCamCameraMatrices(fc_mat *view, fc_mat *proj, int *transposed);
 
+// Current world-space position of the flying camera when active; false if off.
+bool FreeCamCurrentPosition(float outPos[3]);
+
 }  // namespace game
 }  // namespace tw

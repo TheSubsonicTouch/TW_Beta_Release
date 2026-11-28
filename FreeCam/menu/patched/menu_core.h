@@ -22,6 +22,7 @@ struct MenuItem {
     // A section title: drawn on its own, never selected and never acted on. It is
     // there so a twelve-item list reads as four short ones.
     bool header = false;
+    bool collapsed = false;           // for header rows: folds section items when true
     bool toggled = false;             // for Toggle
     float value = 0.0f;               // for Slider
     float minValue = 0.0f;
@@ -97,6 +98,11 @@ public:
     float scale() const { return scale_; }
     void setScale(float s);
 
+    // Animated rainbow accent hue (ported from SD-ModMenu v2.3.3).
+    bool rainbow() const { return rainbow_; }
+    void setRainbow(bool on) { rainbow_ = on; }
+    MenuColours effectiveColours(float huePhase01) const;
+
     // Back to the values above. Returns true when anything actually changed.
     bool reset();
 
@@ -112,11 +118,16 @@ public:
 private:
     int theme_ = 0;
     bool custom_ = false;
+    bool rainbow_ = false;
     MenuColours customColours_{};
     int background_ = 0;      // the dragon, which is what this build ships with
     float alpha_ = 0.55f;
     float scale_ = 1.0f;
 };
+
+// Formats a slider's float value cleanly according to its step precision
+// (integer for step >= 1, 1 decimal for tenths, 2 decimals for hundredths).
+std::string formatSliderValue(float value, float step);
 
 // ---------------------------------------------------------------------------
 // The skybox override.
@@ -196,6 +207,13 @@ public:
     bool selectSection(std::size_t headerIndex);
     const char* currentSection() const;
 
+    // Collapsible section support (SD-RenderTweaker / SD-ModMenu style).
+    bool isSectionCollapsed(std::size_t headerIndex) const;
+    bool setSectionCollapsed(std::size_t headerIndex, bool collapsed);
+    bool toggleSectionCollapsed(std::size_t headerIndex);
+    void setAllSectionsCollapsed(bool collapsed);
+    bool isItemHidden(std::size_t index) const;
+
     void setVisible(bool v) { visible_ = v; }
     bool visible() const { return visible_; }
     void toggleVisible() { visible_ = !visible_; }
@@ -206,12 +224,12 @@ public:
     void select(std::size_t i) {
         if (i >= items_.size()) return;
         for (std::size_t k = i; k < items_.size(); ++k) {
-            if (!items_[k].header && items_[k].kind != ItemKind::Info) {
+            if (!items_[k].header && items_[k].kind != ItemKind::Info && !isItemHidden(k)) {
                 selected_ = k;
                 return;
             }
         }
-        if (items_[i].header || items_[i].kind == ItemKind::Info) return;
+        if (items_[i].header || items_[i].kind == ItemKind::Info || isItemHidden(i)) return;
         selected_ = i;
     }
     const std::vector<MenuItem>& items() const { return items_; }
@@ -230,6 +248,8 @@ public:
     // (a hotkey, or the game itself). Both return false when there is no such entry, so a
     // caller can stay unconditional.
     bool setToggled(const std::string& label, bool on);
+    bool setValue(const std::string& label, float value);
+    bool setSliderDirect(std::size_t index, float rawValue);
     bool setOptionIndex(const std::string& label, std::size_t index);
     // Replaces a selector's choices in place. The skydome list only exists once the world
     // has loaded, so its entry is built with "Automatic" alone and filled in later; the
@@ -319,7 +339,90 @@ struct DebugHooks {
     std::function<float()> weatherAmount;                  // for the sliders' start position
     std::function<float()> weatherChance;
     std::function<float()> weatherWetness;
+    std::function<int()> weatherInterval;
     std::function<bool()> weatherLocked;
+
+    // Gameplay camera FOV override (ported from SD-RenderTweaker / Camera-Mod).
+    std::function<std::string(float)> setGameplayFov;
+    std::function<float()> gameplayFov;
+    std::function<std::string(bool)> setGameplayFovLock;
+    std::function<bool()> gameplayFovLocked;
+    std::function<std::string()> resetGameplayFov;
+
+    // Daylight clock, wind & simulation speed/pause (ported from SD-ModMenu).
+    std::function<std::string(float)> setClockHour;
+    std::function<float()> clockHour;
+    std::function<std::string(float)> setClockSpeed;
+    std::function<float()> clockSpeed;
+    std::function<std::string(bool)> setClockFrozen;
+    std::function<bool()> clockFrozen;
+    std::function<std::string(float)> setWindSpeed;
+    std::function<float()> windSpeed;
+    std::function<std::string(float)> setWindDirection;
+    std::function<float()> windDirection;
+    std::function<std::string(float)> setSimSpeed;
+    std::function<float()> simSpeed;
+    std::function<std::string(bool)> setSimPaused;
+    std::function<bool()> simPaused;
+
+    // Player & combat (ported from SD-ModMenu).
+    std::function<std::string()> playerHealthSummary;
+    std::function<std::string(bool)> setGodMode;
+    std::function<bool()> godMode;
+    std::function<std::string()> refillHealth;
+    std::function<std::string(float)> setMaxHealth;
+    std::function<float()> maxHealth;
+    std::function<std::string(bool)> setInfiniteAmmo;
+    std::function<bool()> infiniteAmmo;
+    std::function<std::string()> refillAmmo;
+
+    // Police, ambient pedestrians & street traffic (ported from SD-ModMenu).
+    std::function<std::string()> policeSummary;
+    std::function<std::string(bool)> setNeverWanted;
+    std::function<bool()> neverWanted;
+    std::function<std::string(bool)> setCopsEnabled;
+    std::function<bool()> copsEnabled;
+    std::function<std::string()> clearPoliceHeat;
+    std::function<std::string(int)> setHeatLevel;
+    std::function<int()> heatLevel;
+    std::function<std::string(bool)> setAmbientPeds;
+    std::function<bool()> ambientPeds;
+    std::function<std::string(bool)> setTrafficEnabled;
+    std::function<bool()> trafficEnabled;
+    std::function<std::string(float)> setTrafficDensity;
+    std::function<float()> trafficDensity;
+    std::function<std::string()> clearTraffic;
+
+    // Vehicle tools (ported from SD-ModMenu / VehPhysicsTweaker).
+    std::function<std::string()> vehicleSummary;
+    std::function<std::string()> repairVehicle;
+    std::function<std::string(bool)> setVehicleGodMode;
+    std::function<bool()> vehicleGodMode;
+    std::function<std::string()> flipVehicle;
+
+    // Fast travel & GPS waypoint (ported from SD-ModMenu / tw_teleport.h).
+    std::function<std::string()> playerCoords;
+    std::function<std::string()> travelToWaypoint;
+    std::function<std::string()> travelToFreeCam;
+    std::function<std::string()> saveBookmark;
+    std::function<std::string()> travelToBookmark;
+    std::function<std::string()> stepForward;
+    std::function<std::string()> stepUp;
+
+    // RenderTweaker & HUD controls (ported from SD-RenderTweaker).
+    std::function<std::string(bool)> setHudVisible;
+    std::function<bool()> hudVisible;
+    std::function<std::string(bool)> setMinimapVisible;
+    std::function<bool()> minimapVisible;
+    std::function<std::string(bool)> setHealthBarVisible;
+    std::function<bool()> healthBarVisible;
+    std::function<std::string(bool)> setDamageIndicators;
+    std::function<bool()> damageIndicators;
+    std::function<std::string(int, bool)> setRenderFeature;   // index matches game::RenderFeature
+    std::function<bool(int)> renderFeatureEnabled;
+    std::function<std::string(float)> setLodScale;
+    std::function<float()> lodScale;
+    std::function<std::string()> resetRenderAll;
 
     std::vector<std::string> shaderPresets;
     std::function<std::string(const std::string&)> setShader;

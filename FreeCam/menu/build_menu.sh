@@ -13,7 +13,15 @@ set -e
 cd "$(dirname "$0")"
 
 SRC=${1:?usage: build_menu.sh /path/to/TestingSkybox}
-ZIG=${ZIG:-zig}
+if [ -z "${ZIG:-}" ]; then
+    if command -v zig >/dev/null 2>&1; then
+        ZIG=zig
+    elif [ -x "$HOME/.local/bin/zig" ]; then
+        ZIG="$HOME/.local/bin/zig"
+    else
+        ZIG=zig
+    fi
+fi
 OUT=build
 
 if [ ! -f "$SRC/menu_core.cpp" ]; then
@@ -49,6 +57,8 @@ cp freecam_game.h freecam_game.cpp freecam_spawn.h freecam_spawn.cpp \
    freecam_unlock.h freecam_unlock.cpp \
    freecam_unlock_rules.h freecam_unlock_rules.cpp json_util.h \
    freecam_wardrobe.h freecam_wardrobe.cpp freecam_wardrobe_data.h \
+   freecam_sd_gameplay.h freecam_sd_gameplay.cpp \
+   freecam_render_tweaker.h freecam_render_tweaker.cpp \
    input_block.h input_block.cpp "$OUT/src/"
 cp ../src/freecam.h ../src/freecam.c "$OUT/src/"
 
@@ -93,22 +103,44 @@ $ZIG cc -target x86_64-windows-gnu -shared -o "$OUT/lib/fake.dll" "$OUT/lib/stub
 
 echo "== compiling"
 cd "$OUT"
+JOBS=$(nproc 2>/dev/null || echo 4)
+RUNNING=0
+PIDS=""
+
+compile_cpp() {
+    echo "   $1"
+    $ZIG c++ -target x86_64-windows-gnu -std=c++17 -fms-extensions -c -O2 -w -I. -Iwin -Isrc \
+        -o "$(basename "$1" .cpp).o" "$1"
+}
+
 for f in src/dinput8_proxy.cpp src/win_menu.cpp src/menu_core.cpp src/log.cpp \
          src/game_hooks.cpp src/asset_names.cpp src/spawn_guard_stub.cpp \
          src/freecam_game.cpp src/freecam_spawn.cpp src/freecam_noclip.cpp \
          src/freecam_animation.cpp src/freecam_phone.cpp src/phone_ui.cpp \
          src/freecam_weather.cpp src/freecam_sky.cpp src/freecam_hologram.cpp \
          src/freecam_unlock.cpp src/freecam_unlock_rules.cpp \
-         src/freecam_wardrobe.cpp src/input_block.cpp \
+         src/freecam_wardrobe.cpp src/freecam_sd_gameplay.cpp \
+         src/freecam_render_tweaker.cpp src/input_block.cpp \
          src/imgui.cpp src/imgui_draw.cpp \
          src/imgui_tables.cpp src/imgui_widgets.cpp src/imgui_impl_win32.cpp \
          src/imgui_impl_dx11.cpp; do
-    echo "   $f"
-    $ZIG c++ -target x86_64-windows-gnu -std=c++17 -fms-extensions -c -O2 -w -I. -Iwin -Isrc \
-        -o "$(basename "$f" .cpp).o" "$f"
+    compile_cpp "$f" &
+    PIDS="$PIDS $!"
+    RUNNING=$((RUNNING + 1))
+    if [ "$RUNNING" -ge "$JOBS" ]; then
+        for pid in $PIDS; do
+            wait "$pid" || exit 1
+        done
+        PIDS=""
+        RUNNING=0
+    fi
 done
 echo "   src/freecam.c"
-$ZIG cc -target x86_64-windows-gnu -std=c99 -c -O2 -w -Isrc -o freecam.o src/freecam.c
+$ZIG cc -target x86_64-windows-gnu -std=c99 -c -O2 -w -Isrc -o freecam.o src/freecam.c &
+PIDS="$PIDS $!"
+for pid in $PIDS; do
+    wait "$pid" || exit 1
+done
 
 echo "== resources (version information and a manifest, for the scanners)"
 $ZIG rc -- src/freecam_menu.rc freecam_menu.res.o
