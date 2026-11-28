@@ -50,3 +50,22 @@ whether the stat gates are used at all before attempting any runtime change.
 Safe activation, cancellation and restoration need in-game verification; never
 call SDK addresses from another build, fabricate contacts, or claim that a
 successfully allocated vehicle/animation node proves a working call.
+
+## Build 41: opt-in gate experiment
+
+The debug menu now contains **Try phone gates** and **Undo phone gates**. After
+checking the current player, exact researched call-site bytes, tracker, snapshot
+and allocator, the trial invokes the TW boolean-stat setter for PDA (4) and
+valet (5). It verifies changed bytes immediately. It does not inject a key,
+construct an overlay, add a contact list, initiate a call or deliver a vehicle;
+close the menu and test the game's own Up Arrow behavior. The SDK's binding is
+not evidence that TW accepts it. No matching TW UI or contact-call handler has
+been identified yet. The game's updater-thread requirement for the setter and
+its listeners is not established; exception handling cannot guarantee safety.
+
+Undo requests the previous values only while the exact tracker and snapshot
+still match, and only for bytes the trial changed that are still 1. It cannot
+reliably distinguish the game's own later changes, recover after profile/snapshot
+replacement, crash or exit, or undo a save made during the experiment. Back up
+both game saves and the local-server profile before trying it. Do not experiment
+during a mission. The new menu actions are opt-in and do not run at startup.

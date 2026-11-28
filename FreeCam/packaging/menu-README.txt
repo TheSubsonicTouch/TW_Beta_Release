@@ -1,3 +1,11 @@
+BUILD 41 - EXPERIMENTAL PHONE GATES
+Back up game saves and LocalServer/state.json before trying this. Enter the world,
+open Insert, choose Try phone gates, close the menu and try the game's Up Arrow.
+No phone UI, contact call or valet delivery has been verified or implemented.
+Undo phone gates only attempts to restore the current in-memory profile; saves,
+profile changes, crashes and game changes can make undo incomplete. F10 does not
+undo phone flags. The native setter's thread-safety is unknown.
+
 Triad Wars - Free Camera
 ========================
 

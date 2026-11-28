@@ -1892,6 +1892,20 @@ void testPlayerAnimationMenu() {
     check(!hasHeader(bare, "PLAYER ANIMATION"), "no unsupported animation section");
 }
 
+void testPhoneTrialMenu() {
+    tw::Menu menu; tw::DebugHooks hooks; int started = 0, undone = 0;
+    hooks.tryPhone = [&started]() { ++started; return std::string("trial queued"); };
+    hooks.undoPhone = [&undone]() { ++undone; return std::string("undo queued"); };
+    tw::buildDebugMenu(menu, hooks); menu.setVisible(true);
+    check(hasHeader(menu, "PHONE (EXPERIMENTAL)"), "experimental phone section visible");
+    selectLabel(menu, "Try phone gates"); menu.handleKey(tw::Key::Select);
+    check(started == 1 && menu.status() == "trial queued", "phone attempt is explicitly requested");
+    selectLabel(menu, "Undo phone gates"); menu.handleKey(tw::Key::Select);
+    check(undone == 1 && menu.status() == "undo queued", "phone undo is explicitly requested");
+    tw::Menu bare; tw::DebugHooks empty; tw::buildDebugMenu(bare, empty);
+    check(!hasHeader(bare, "PHONE (EXPERIMENTAL)"), "no phone actions without hooks");
+}
+
 }  // namespace
 
 int main() {
@@ -1908,6 +1922,7 @@ int main() {
     testHologram();
     testCameraModes();
     testPlayerAnimationMenu();
+    testPhoneTrialMenu();
     testBodyguardMenu();
     testSectionJump();
     testMissingHooksStillListed();

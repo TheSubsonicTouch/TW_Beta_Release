@@ -24,6 +24,7 @@
 #include "../menu_core.h"
 #include "freecam_game.h"
 #include "freecam_animation.h"
+#include "freecam_phone.h"
 #include "freecam_hologram.h"
 #include "freecam_noclip.h"
 #include "freecam_spawn.h"
@@ -197,6 +198,8 @@ enum JobKind {
     JobWeatherLock,
     JobAnimationPlay,
     JobAnimationStop,
+    JobPhoneTry,
+    JobPhoneUndo,
 };
 
 struct Job {
@@ -250,6 +253,12 @@ void runJob(const Job& j) {
         break;
     case JobAnimationStop:
         g_menu.setStatus(tw::game::AnimationStop());
+        break;
+    case JobPhoneTry:
+        g_menu.setStatus(tw::game::PhoneTryEnable());
+        break;
+    case JobPhoneUndo:
+        g_menu.setStatus(tw::game::PhoneUndo());
         break;
     }
 }
@@ -1617,6 +1626,14 @@ void buildMenu() {
         return std::string(buf);
     };
     hooks.flySpeed = []() { return tw::game::FreeCamSpeed(); };
+    hooks.tryPhone = []() {
+        Job j; j.kind = JobPhoneTry; pushJob(j);
+        return std::string("Phone trial queued");
+    };
+    hooks.undoPhone = []() {
+        Job j; j.kind = JobPhoneUndo; pushJob(j);
+        return std::string("Phone undo queued");
+    };
     hooks.animations = tw::game::AnimationNames();
     hooks.playAnimation = [](const std::string& name) {
         Job j; j.kind = JobAnimationPlay; j.text = name; pushJob(j);

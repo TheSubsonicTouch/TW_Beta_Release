@@ -689,6 +689,18 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
         status.text = "idle"; menu.addItem(status);
     }
 
+    if (hooks.tryPhone && hooks.undoPhone) {
+        header("PHONE (EXPERIMENTAL)");
+        MenuItem attempt; attempt.label = "Try phone gates"; attempt.kind = ItemKind::Action;
+        attempt.onAction = [&menu, fn = hooks.tryPhone]() { menu.setStatus(fn()); };
+        menu.addItem(attempt);
+        MenuItem undo; undo.label = "Undo phone gates"; undo.kind = ItemKind::Action;
+        undo.onAction = [&menu, fn = hooks.undoPhone]() { menu.setStatus(fn()); };
+        menu.addItem(undo);
+        MenuItem info; info.label = "Phone limitations"; info.kind = ItemKind::Info;
+        info.text = "UI / calls unverified; may affect saved progress"; menu.addItem(info);
+    }
+
     // ---- Spawn -----------------------------------------------------------
     // The section is always here, even in a build whose spawner did not come up. A missing
     // entry looks like a feature that was never built; an entry that says why it cannot

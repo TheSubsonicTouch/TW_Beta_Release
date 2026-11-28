@@ -37,6 +37,9 @@ QUICK START
 Everything below is the same document the installer package carries, with the
 install, uninstall and file-name paragraphs changed to match this layout.
 
+Triad Wars - Free Camera
+========================
+
 IF WINDOWS SAYS IT IS A VIRUS
 -----------------------------
 
