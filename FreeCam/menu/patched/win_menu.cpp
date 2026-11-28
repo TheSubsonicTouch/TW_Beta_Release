@@ -26,6 +26,7 @@
 #include "freecam_animation.h"
 #include "freecam_phone.h"
 #include "phone_ui.h"
+#include "menu_repeat.h"
 #include "freecam_hologram.h"
 #include "freecam_noclip.h"
 #include "freecam_spawn.h"
@@ -319,8 +320,12 @@ void closePhone() {
     tw::game::InputBlockPhoneSetActive(false);
 }
 void pollInput() {
-    // Do not leave an input hold behind if the window loses focus or the world unloads.
-    if (GetForegroundWindow() != g_hwnd) { if (g_phone.visible()) closePhone(); return; }
+    static tw::MenuKeyRepeat repeatUp, repeatDown;
+    // Never carry a held navigation key across focus loss.
+    if (GetForegroundWindow() != g_hwnd) {
+        repeatUp.reset(); repeatDown.reset();
+        if (g_phone.visible()) closePhone(); return;
+    }
     if (g_phone.visible() && (tw::game::FreeCamActive() || tw::game::NoclipActive() ||
                               !tw::game::SpawnPlayerReady())) closePhone();
     static bool kInsert = false, kUp = false, kDown = false, kLeft = false, kRight = false,
@@ -340,11 +345,11 @@ void pollInput() {
     const bool pageUp = edge(keyDown(VK_PRIOR), kPageUp);
     const bool pageDown = edge(keyDown(VK_NEXT), kPageDown);
     XINPUT_STATE xs{};
-    bool padStart=false, padUp=false, padDown=false, padLeft=false, padRight=false, padA=false, padB=false;
+    bool padStart=false, padLeft=false, padRight=false, padA=false, padB=false;
     if (XInputGetState(0, &xs) == ERROR_SUCCESS) {
         WORD b = xs.Gamepad.wButtons;
-        padStart=edge(b & XINPUT_GAMEPAD_START, gStart); padUp=edge(b & XINPUT_GAMEPAD_DPAD_UP, gUp);
-        padDown=edge(b & XINPUT_GAMEPAD_DPAD_DOWN, gDown); padLeft=edge(b & XINPUT_GAMEPAD_DPAD_LEFT, gLeft);
+        padStart=edge(b & XINPUT_GAMEPAD_START, gStart); edge(b & XINPUT_GAMEPAD_DPAD_UP, gUp);
+        edge(b & XINPUT_GAMEPAD_DPAD_DOWN, gDown); padLeft=edge(b & XINPUT_GAMEPAD_DPAD_LEFT, gLeft);
         padRight=edge(b & XINPUT_GAMEPAD_DPAD_RIGHT, gRight); padA=edge(b & XINPUT_GAMEPAD_A, gA);
         padB=edge(b & XINPUT_GAMEPAD_B, gB);
     } else { gStart=gUp=gDown=gLeft=gRight=gA=gB=false; }
@@ -392,9 +397,13 @@ void pollInput() {
         } else TW_Log("Phone: input hold unavailable; not opening");
         return;
     }
+    const bool repeatAllowed = g_menu.visible() && !typing;
+    const auto now = GetTickCount64();
+    const bool navUp = repeatUp.update(repeatAllowed && (keyDown(VK_UP) || (xs.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_UP)), now);
+    const bool navDown = repeatDown.update(repeatAllowed && (keyDown(VK_DOWN) || (xs.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN)), now);
     if (!typing) {
-        if (up || padUp) g_menu.handleKey(tw::Key::Up);
-        if (down || padDown) g_menu.handleKey(tw::Key::Down);
+        if (navUp) g_menu.handleKey(tw::Key::Up);
+        if (navDown) g_menu.handleKey(tw::Key::Down);
         if (left || padLeft) g_menu.handleKey(tw::Key::Left);
         if (right || padRight) g_menu.handleKey(tw::Key::Right);
         if (enter || padA) g_menu.handleKey(tw::Key::Select);
@@ -780,12 +789,7 @@ void renderMenu() {
     const tw::MenuColours& theme = g_style.colours();
     const ImVec4 gold = colour(theme.accent);
     const ImVec4 bone = colour(theme.text);
-    const ImVec4 red = colour(theme.header);
     const ImVec4 cyan = colour(theme.status);
-    // A dimmed accent for the second line of a title; no separate setting for it, because
-    // there is nothing a player would want to say with it that the accent does not say.
-    const ImVec4 goldDim(theme.accent[0] * 0.78f, theme.accent[1] * 0.78f,
-                         theme.accent[2] * 0.78f, theme.accent[3]);
     // Text size applies to every row: a window over a 4K game needs to be readable and a
     // window over a laptop does not need to be huge.
     ImGui::SetWindowFontScale(g_style.scale());
@@ -900,16 +904,28 @@ void renderMenu() {
         }
     }
 
-    // Title block: the name, a rule, and where the keys are.
     ImGui::PushStyleColor(ImGuiCol_Text, gold);
-    ImGui::SetWindowFontScale(1.35f);
-    ImGui::TextUnformatted("TriadMenu");
-    ImGui::SetWindowFontScale(1.0f);
+    ImGui::Text("Debug menu  /  %s", g_menu.currentSection());
     ImGui::PopStyleColor();
-    ImGui::PushStyleColor(ImGuiCol_Text, goldDim);
-    ImGui::TextUnformatted("Triad Wars debug menu");
+    if (ImGui::BeginCombo("##section", g_menu.currentSection())) {
+        const auto& sections = g_menu.items();
+        for (std::size_t i = 0; i < sections.size(); ++i) {
+            if (!sections[i].header) continue;
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::Selectable(sections[i].label.c_str())) g_menu.selectSection(i);
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, cyan);
+    ImGui::TextWrapped("%s", g_menu.status().empty() ? "Select a section or use the arrow keys." : g_menu.status().c_str());
     ImGui::PopStyleColor();
+    ImGui::TextWrapped("Up/Down move (hold to repeat) | Left/Right change | Enter apply");
+    ImGui::TextWrapped("Page Up/Down: sections | Insert/Backspace: close");
     ImGui::Separator();
+    ImGui::BeginChild("##menu_rows", ImVec2(0, 0), false);
+    ImGui::SetWindowFontScale(g_style.scale());
+    dl = ImGui::GetWindowDrawList();
 
     // Rows sit flush against each other, so the selection reads as one bar rather than a
     // row with gaps either side of it.
@@ -1047,26 +1063,7 @@ void renderMenu() {
     }
     ImGui::PopStyleVar();
 
-    // Status line: what the last action did.
-    ImGui::Dummy(ImVec2(1.0f, 2.0f));
-    ImGui::Separator();
-    if (!g_menu.status().empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, cyan);
-        ImGui::TextWrapped("%s", g_menu.status().c_str());
-        ImGui::PopStyleColor();
-    } else {
-        ImGui::PushStyleColor(ImGuiCol_Text, goldDim);
-        ImGui::TextUnformatted("Pick an entry with the arrow keys and Enter.");
-        ImGui::PopStyleColor();
-    }
-
-    ImGui::Dummy(ImVec2(1.0f, 2.0f));
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(theme.text[0] * 0.70f, theme.text[1] * 0.70f,
-                                                theme.text[2] * 0.70f, 1.0f));
-    ImGui::TextUnformatted("Up/Down move   Left/Right change   Enter apply");
-    ImGui::TextUnformatted("PageUp/PageDown jump between sections   mouse wheel scrolls");
-    ImGui::TextUnformatted("Right click = right arrow   Insert / Backspace close");
-    ImGui::PopStyleColor();
+    ImGui::EndChild();
 
     ImGui::End();
     ImGui::PopStyleVar();

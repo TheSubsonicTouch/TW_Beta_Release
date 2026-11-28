@@ -1,3 +1,4 @@
+#include "../menu/menu_repeat.h"
 #include "../menu/phone_ui.h"
 // test_menu.cpp - checks the menu model without Windows, ImGui or the game.
 //
@@ -1920,6 +1921,27 @@ void testCustomPhone() {
     phone.close();
 }
 
+void testMenuAccessibility() {
+    tw::Menu menu; tw::MenuItem h; h.header = true; h.label = "FIRST"; menu.addItem(h);
+    tw::MenuItem row; row.label = "First action"; menu.addItem(row);
+    h.label = "EMPTY"; menu.addItem(h);
+    tw::MenuItem info; info.kind = tw::ItemKind::Info; info.label = "info"; menu.addItem(info);
+    h.label = "LAST"; menu.addItem(h); row.label = "Last action"; menu.addItem(row);
+    menu.setVisible(true); menu.select(0);
+    check(std::string(menu.currentSection()) == "FIRST", "current section follows selection");
+    check(!menu.selectSection(2), "empty section cannot select the next section");
+    check(menu.selectSection(4) && menu.items()[menu.selectedIndex()].label == "Last action", "direct section navigation");
+    check(menu.jumpSection(1) && menu.items()[menu.selectedIndex()].label == "First action", "section navigation wraps");
+    check(menu.jumpSection(1) && menu.items()[menu.selectedIndex()].label == "Last action", "section navigation skips empty sections");
+    tw::MenuKeyRepeat key;
+    check(key.update(true, 100), "repeat fires on press");
+    check(!key.update(true, 449), "repeat waits initial delay");
+    check(key.update(true, 450), "repeat starts after initial delay");
+    check(!key.update(true, 519) && key.update(true, 520), "repeat rate is time based");
+    check(key.update(true, 5000) && !key.update(true, 5000), "hitch yields at most one event");
+    check(!key.update(false, 5001) && key.update(true, 5002), "release resets repeat");
+}
+
 }  // namespace
 
 int main() {
@@ -1938,6 +1960,7 @@ int main() {
     testPlayerAnimationMenu();
     testPhoneTrialMenu();
     testCustomPhone();
+    testMenuAccessibility();
     testBodyguardMenu();
     testSectionJump();
     testMissingHooksStillListed();

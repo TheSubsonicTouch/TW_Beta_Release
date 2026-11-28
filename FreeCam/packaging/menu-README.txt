@@ -1,3 +1,9 @@
+BUILD 44 - DEBUG MENU USABILITY
+  Use the section dropdown or Page Up/Down to jump; hold Up/Down to move.
+  The current section, status and keyboard help stay visible above the scrollable rows.
+  Actions and toggles still require selecting a row before clicking it again.
+  Counts avoid copying large spawn lists every frame. No measured FPS or in-game validation.
+
 BUILD 43 - EXPERIMENTAL PHONE ANIMATION
 Opening the custom phone attempts LOC_PDA_IDLE once, using the existing player
 animation path. The name comes from Sleeping Dogs data and may be missing or

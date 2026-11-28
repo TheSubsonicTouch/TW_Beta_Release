@@ -1002,7 +1002,7 @@ std::vector<std::string> SpawnModels() { return Models(); }
 
 int SpawnModelsRevision() { return g_modelsRev; }
 
-int SpawnModelCount() { return static_cast<int>(Models().size()); }
+int SpawnModelCount() { Lock(); if (g_models.empty()) g_models = LoadModels(); const int count = static_cast<int>(g_models.size()); Unlock(); return count; }
 
 int SpawnScannedModelCount() {
     Lock();
@@ -1287,7 +1287,7 @@ std::vector<std::string> PropModels() { return Props(); }
 
 int PropModelsRevision() { return g_propRev; }
 
-int PropModelCount() { return static_cast<int>(Props().size()); }
+int PropModelCount() { Lock(); if (g_props.empty()) g_props = LoadProps(); const int count = static_cast<int>(g_props.size()); Unlock(); return count; }
 
 int PropScannedPropCount() {
     Lock();

@@ -192,6 +192,9 @@ public:
     // wrapping at the ends. PageDown and PageUp: the menu is longer than a short screen, and
     // walking it a row at a time to reach SPAWN is how a feature ends up never being found.
     bool jumpSection(int delta);
+    // Direct section navigation; rejects headers with no actionable rows.
+    bool selectSection(std::size_t headerIndex);
+    const char* currentSection() const;
 
     void setVisible(bool v) { visible_ = v; }
     bool visible() const { return visible_; }

@@ -313,6 +313,22 @@ void Menu::step(int delta) {
     }
 }
 
+bool Menu::selectSection(std::size_t headerIndex) {
+    if (headerIndex >= items_.size() || !items_[headerIndex].header) return false;
+    for (std::size_t i = headerIndex + 1; i < items_.size() && !items_[i].header; ++i) {
+        if (!passive(items_[i])) { selected_ = i; return true; }
+    }
+    return false;
+}
+
+const char* Menu::currentSection() const {
+    if (items_.empty()) return "Menu";
+    std::size_t end = selected_ < items_.size() ? selected_ : items_.size() - 1;
+    for (std::size_t i = end + 1; i > 0; --i)
+        if (items_[i - 1].header) return items_[i - 1].label.c_str();
+    return "Menu";
+}
+
 bool Menu::jumpSection(int delta) {
     if (items_.empty() || delta == 0) return false;
 
@@ -331,18 +347,10 @@ bool Menu::jumpSection(int delta) {
     for (std::size_t k = 0; k < starts.size(); ++k) {
         if (starts[k] <= selected_) here = k;
     }
-    std::size_t target;
-    if (delta > 0) {
-        target = (here + 1 < starts.size()) ? here + 1 : 0;
-    } else {
-        target = (here > 0) ? here - 1 : starts.size() - 1;
-    }
-
-    for (std::size_t i = starts[target]; i < items_.size(); ++i) {
-        if (!passive(items_[i])) {
-            selected_ = i;
-            return true;
-        }
+    for (std::size_t stepNo = 1; stepNo <= starts.size(); ++stepNo) {
+        const std::size_t target = delta > 0 ? (here + stepNo) % starts.size()
+                                              : (here + starts.size() - stepNo) % starts.size();
+        if (selectSection(starts[target])) return true;
     }
     return false;
 }
