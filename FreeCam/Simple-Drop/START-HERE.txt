@@ -31,7 +31,8 @@ Everything in this folder goes into the folder that has TriadWars.exe in it.
                      Up/Down select, Left/Right choose car, Enter requests spawn.
                      Backspace, Esc or F10 closes. Use only in an open area.
                      Spawns a vehicle 8m ahead; no valet NPC or ownership check.
-                     Other contacts and phone-in-hand are not implemented.
+                     Attempts phone-idle animation once; may be wrong or absent.
+                     No in-hand prop, native phone or other contacts yet.
                      Optional Try phone gates changes stats: back up game saves
                      and LocalServer/state.json; Undo cannot undo an autosave.
    APPEARANCE        background, presets, accent / panel colours and text size

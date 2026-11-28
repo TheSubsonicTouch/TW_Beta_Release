@@ -1,8 +1,8 @@
 # Triad Wars phone restoration research
 
-Status: **not restored**. No game files are patched by this research or by
-`check_phone_re.py`. Neither a phone overlay nor a vehicle-delivery shortcut is
-presented as a working Sleeping Dogs phone.
+Status: original phone **not restored**. The build has a custom overlay and
+vehicle-spawn shortcut; neither is the Sleeping Dogs phone or valet delivery.
+`check_phone_re.py` is read-only.
 
 ## Scope and evidence
 
@@ -88,3 +88,22 @@ No in-hand prop or phone animation, original PDA UI, NPC valet, call dialogue or
 call handler has been restored. The optional native stat-gate experiment remains
 separate, is not required for this overlay, and can affect saved progress.
 In-game behavior and control release remain unverified.
+
+## Build 43: candidate phone-idle request
+
+The Sleeping Dogs reference action tree `GlobalActions.txt` has `LOC_PDA_INTO`,
+`LOC_PDA_IDLE`, and `LOC_PDA_OUT` in its phone sequence, with the idle described
+as an animation track in the Locomotion group. This is Sleeping Dogs data, not
+proof that those assets are in Triad Wars or loaded on its player rig.
+Source: https://github.com/SDmodding/Files/tree/master/ActionNodes
+
+The custom phone now attempts one `LOC_PDA_IDLE` request on open via the existing
+experimental animation player. Its result appears in the phone panel and log.
+It does not attach a phone prop; resolving a node does not prove the selected
+animation was displayed. The request has the existing one-second settle and
+8-second safety limit and is not repeated. Closing the phone stops only a
+phone-owned request; timeout, failure, F10 or rig change clears that ownership.
+The phone's separate input hold remains until it is closed. Prior reports say
+this playback path can display a wrong clip briefly, so this is an unverified
+experiment, not a fixed player-animation path. Test in-world; close with
+Backspace, Escape or F10. Animation threading and cleanup remain unresolved.

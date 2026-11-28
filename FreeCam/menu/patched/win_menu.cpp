@@ -308,9 +308,14 @@ bool edge(bool now, bool& last) {
 // service queues the existing object spawner; it is not a vehicle-delivery NPC.
 tw::PhoneUI g_phone;
 bool g_phoneWaiting = false;
+bool g_phoneAnimAttempt = false;
+std::string g_phoneAnimNote;
 void closePhone() {
+    tw::game::AnimationPhoneStop();
     g_phone.close();
     g_phoneWaiting = false;
+    g_phoneAnimAttempt = false;
+    g_phoneAnimNote.clear();
     tw::game::InputBlockPhoneSetActive(false);
 }
 void pollInput() {
@@ -381,7 +386,9 @@ void pollInput() {
         if (tw::game::InputBlockReady()) {
             g_phone.open(tw::game::PropModels());
             tw::game::InputBlockPhoneSetActive(true);
-            TW_Log("Phone: custom overlay opened; native phone animation/UI unavailable");
+            g_phoneAnimNote = tw::game::AnimationPhoneStart();
+            g_phoneAnimAttempt = tw::game::AnimationPhoneOwned();
+            TW_Log("Phone: custom overlay opened; attempting candidate idle (visual result unverified)");
         } else TW_Log("Phone: input hold unavailable; not opening");
         return;
     }
@@ -1213,6 +1220,8 @@ void renderPhone() {
     ImGui::TextDisabled("   Not available yet");
     ImGui::Separator();
     ImGui::TextWrapped("%s",g_phone.status().c_str());
+    const char* animStatus = g_phoneAnimAttempt ? tw::game::AnimationStatus() : g_phoneAnimNote.c_str();
+    ImGui::TextDisabled("Animation: %s", animStatus);
     ImGui::TextDisabled("Up/Down  |  Left/Right  |  Enter");
     ImGui::TextDisabled("Backspace / Esc / F10 closes");
     ImGui::End();

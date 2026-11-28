@@ -1,3 +1,11 @@
+BUILD 43 - EXPERIMENTAL PHONE ANIMATION
+Opening the custom phone attempts LOC_PDA_IDLE once, using the existing player
+animation path. The name comes from Sleeping Dogs data and may be missing or
+display incorrectly in Triad Wars. The attempt times out after eight seconds;
+closing the phone stops only its own request. The phone remains open until closed.
+No phone prop is attached to the hand; the animation and controls need in-game
+verification. Backspace, Escape or F10 closes the phone.
+
 BUILD 42 - CUSTOM PHONE OVERLAY
 In the world, close the debug menu and press Up Arrow for a custom phone overlay.
 Up/Down choose a contact, Left/Right select a vehicle, Enter queues a vehicle
