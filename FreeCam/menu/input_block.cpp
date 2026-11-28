@@ -17,7 +17,7 @@ namespace tw {
 namespace game {
 namespace {
 
-volatile LONG g_blocked = 0; // bit 0 camera, bit 1 animation
+volatile LONG g_blocked = 0; // bit 0 camera, bit 1 animation, bit 2 phone
 char          g_status[256] = "not installed";
 volatile LONG g_installing = 0;
 int           g_iatCount = 0;
@@ -33,6 +33,7 @@ extern "C" HRESULT WINAPI TW_RealDirectInput8Create(HINSTANCE, DWORD, REFIID, LP
 // filter is written in those. The virtual-key list is for the polling functions.
 
 bool DikAllowed(unsigned code) {
+    if (g_blocked & 4) return false;
     switch (code) {
         case DIK_ESCAPE:
         case DIK_TAB:
@@ -56,6 +57,7 @@ bool DikAllowed(unsigned code) {
 }
 
 bool VkAllowed(int vk) {
+    if (g_blocked & 4) return false;
     if (vk < 0 || vk > 255) return true;      // not a key we know: leave it alone
     switch (vk) {
         case VK_ESCAPE:
@@ -337,6 +339,10 @@ bool InputBlockActive() { return g_blocked != 0; }
 bool InputBlockCameraActive() { return (g_blocked & 1) != 0; }
 void InputBlockAnimationSetActive(bool on) {
     if (on) InterlockedOr(&g_blocked, 2); else InterlockedAnd(&g_blocked, ~2L);
+}
+
+void InputBlockPhoneSetActive(bool on) {
+    if (on) InterlockedOr(&g_blocked, 4); else InterlockedAnd(&g_blocked, ~4L);
 }
 
 bool InputBlockSwallowMessage(UINT msg) {

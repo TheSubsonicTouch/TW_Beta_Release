@@ -21,17 +21,19 @@ Everything in this folder goes into the folder that has TriadWars.exe in it.
    B / N / H         spawn an NPC 3 m ahead / next NPC / hostile
    G / T             spawn a prop 3 m ahead / next prop
    V                 noclip (experimental: collision pass-through not verified)
-   F10               panic: camera / noclip / animation off (not phone gates)
+   F10               closes phone and stops camera/noclip/animation (not phone gates)
    CAMERA FOV        experimental 20-120 degree slider; L records FOV, J plays
    BODYGUARD         experimental random triad / native group join under SPAWN
                      follow/combat unverified; weapon sync not implemented
    PLAYER ANIMATION  experimental selection / play / stop, F10 or 8s releases
                      test in-world; not all animation names are available
-   PHONE             experimental: back up game saves and LocalServer/state.json
-                     In-world: Try phone gates, close menu, then press Up Arrow.
-                     Native phone UI, contacts and valet calls are NOT verified.
-                     Undo phone gates attempts to restore the current profile;
-                     it cannot reverse an autosave, profile change or crash.
+   PHONE             Up Arrow in-world opens a custom phone overlay (not native).
+                     Up/Down select, Left/Right choose car, Enter requests spawn.
+                     Backspace, Esc or F10 closes. Use only in an open area.
+                     Spawns a vehicle 8m ahead; no valet NPC or ownership check.
+                     Other contacts and phone-in-hand are not implemented.
+                     Optional Try phone gates changes stats: back up game saves
+                     and LocalServer/state.json; Undo cannot undo an autosave.
    APPEARANCE        background, presets, accent / panel colours and text size
 
    SPAWN's model list starts with the rival triads - 18K, Sun On Yee, Water Street,

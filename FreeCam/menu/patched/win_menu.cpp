@@ -25,6 +25,7 @@
 #include "freecam_game.h"
 #include "freecam_animation.h"
 #include "freecam_phone.h"
+#include "phone_ui.h"
 #include "freecam_hologram.h"
 #include "freecam_noclip.h"
 #include "freecam_spawn.h"
@@ -303,56 +304,96 @@ bool edge(bool now, bool& last) {
     return pressed;
 }
 
+// Custom fallback overlay, not the original Sleeping Dogs PDA. Its only available
+// service queues the existing object spawner; it is not a vehicle-delivery NPC.
+tw::PhoneUI g_phone;
+bool g_phoneWaiting = false;
+void closePhone() {
+    g_phone.close();
+    g_phoneWaiting = false;
+    tw::game::InputBlockPhoneSetActive(false);
+}
 void pollInput() {
-    // Only react while the game window is focused, so other apps don't trigger it.
-    if (GetForegroundWindow() != g_hwnd) return;
-
+    // Do not leave an input hold behind if the window loses focus or the world unloads.
+    if (GetForegroundWindow() != g_hwnd) { if (g_phone.visible()) closePhone(); return; }
+    if (g_phone.visible() && (tw::game::FreeCamActive() || tw::game::NoclipActive() ||
+                              !tw::game::SpawnPlayerReady())) closePhone();
     static bool kInsert = false, kUp = false, kDown = false, kLeft = false, kRight = false,
-                kEnter = false, kBack = false, kPageUp = false, kPageDown = false;
+                kEnter = false, kBack = false, kEscape = false, kF10 = false,
+                kPageUp = false, kPageDown = false;
     static bool gStart = false, gUp = false, gDown = false, gLeft = false, gRight = false,
                 gA = false, gB = false;
-
-    if (edge(keyDown(VK_INSERT), kInsert)) { g_menu.handleKey(tw::Key::Toggle); TW_Log("Key: Insert (menu visible=%d)", g_menu.visible()); }
-
-    // While a text field has the keyboard - the Spawn Ped name - every key belongs to it:
-    // otherwise a Backspace would close the menu and an arrow key would change the weather
-    // while you are editing a name. Insert still works, so the menu can be closed.
-    //
-    // The edges are still read (and the latch updated) while typing, they are only not
-    // acted on: otherwise the Enter that ends a name would be seen as a fresh press on the
-    // next frame, and the ped would be spawned twice.
-    const bool typing = ImGui::GetIO().WantTextInput;
+    const bool insert = edge(keyDown(VK_INSERT), kInsert);
     const bool up = edge(keyDown(VK_UP), kUp);
     const bool down = edge(keyDown(VK_DOWN), kDown);
     const bool left = edge(keyDown(VK_LEFT), kLeft);
     const bool right = edge(keyDown(VK_RIGHT), kRight);
     const bool enter = edge(keyDown(VK_RETURN), kEnter);
     const bool back = edge(keyDown(VK_BACK), kBack);
+    const bool escape = edge(keyDown(VK_ESCAPE), kEscape);
+    const bool f10 = edge(keyDown(VK_F10), kF10);
     const bool pageUp = edge(keyDown(VK_PRIOR), kPageUp);
     const bool pageDown = edge(keyDown(VK_NEXT), kPageDown);
-    if (!typing) {
-        if (up) g_menu.handleKey(tw::Key::Up);
-        if (down) g_menu.handleKey(tw::Key::Down);
-        if (left) g_menu.handleKey(tw::Key::Left);
-        if (right) g_menu.handleKey(tw::Key::Right);
-        if (enter) g_menu.handleKey(tw::Key::Select);
-        if (back) g_menu.handleKey(tw::Key::Back);
-        // The sections are the menu's table of contents: one page key per section, so
-        // SPAWN is one press away however long the list grows.
-        if (pageUp) g_menu.jumpSection(-1);
-        if (pageDown) g_menu.jumpSection(1);
-    }
-
     XINPUT_STATE xs{};
+    bool padStart=false, padUp=false, padDown=false, padLeft=false, padRight=false, padA=false, padB=false;
     if (XInputGetState(0, &xs) == ERROR_SUCCESS) {
         WORD b = xs.Gamepad.wButtons;
-        if (edge(b & XINPUT_GAMEPAD_START, gStart)) g_menu.handleKey(tw::Key::Toggle);
-        if (edge(b & XINPUT_GAMEPAD_DPAD_UP, gUp)) g_menu.handleKey(tw::Key::Up);
-        if (edge(b & XINPUT_GAMEPAD_DPAD_DOWN, gDown)) g_menu.handleKey(tw::Key::Down);
-        if (edge(b & XINPUT_GAMEPAD_DPAD_LEFT, gLeft)) g_menu.handleKey(tw::Key::Left);
-        if (edge(b & XINPUT_GAMEPAD_DPAD_RIGHT, gRight)) g_menu.handleKey(tw::Key::Right);
-        if (edge(b & XINPUT_GAMEPAD_A, gA)) g_menu.handleKey(tw::Key::Select);
-        if (edge(b & XINPUT_GAMEPAD_B, gB)) g_menu.handleKey(tw::Key::Back);
+        padStart=edge(b & XINPUT_GAMEPAD_START, gStart); padUp=edge(b & XINPUT_GAMEPAD_DPAD_UP, gUp);
+        padDown=edge(b & XINPUT_GAMEPAD_DPAD_DOWN, gDown); padLeft=edge(b & XINPUT_GAMEPAD_DPAD_LEFT, gLeft);
+        padRight=edge(b & XINPUT_GAMEPAD_DPAD_RIGHT, gRight); padA=edge(b & XINPUT_GAMEPAD_A, gA);
+        padB=edge(b & XINPUT_GAMEPAD_B, gB);
+    } else { gStart=gUp=gDown=gLeft=gRight=gA=gB=false; }
+
+    if (insert || padStart) {
+        if (g_phone.visible()) closePhone();
+        g_menu.handleKey(tw::Key::Toggle);
+        TW_Log("Key: menu toggle (visible=%d)",g_menu.visible());
+    }
+    const bool typing = ImGui::GetIO().WantTextInput;
+    if (g_phone.visible()) {
+        if (f10 || back || escape || padB) { closePhone(); return; }
+        if (up) g_phone.move(-1);
+        if (down) g_phone.move(1);
+        if (left) g_phone.vehicleStep(-1);
+        if (right) g_phone.vehicleStep(1);
+        if (enter) {
+            if (g_phone.selection() != 0) g_phone.setStatus("Other contacts unavailable");
+            else if (g_phone.selectedVehicle().empty()) g_phone.setStatus("No vehicle model available");
+            else if (tw::game::PropBlocked()) g_phone.setStatus("Spawner blocked after fault; see menu");
+            else if (tw::game::PropPending()) g_phone.setStatus("Spawner busy; wait for it to finish");
+            else if (!tw::game::SpawnPlayerReady()) g_phone.setStatus("Enter the world first");
+            else {
+                if (tw::game::PropRequestVehicle(g_phone.selectedVehicle())) {
+                    g_phoneWaiting = true;
+                    g_phone.setStatus("Vehicle spawn requested; please wait");
+                } else g_phone.setStatus("Spawner busy or unavailable");
+            }
+        }
+        if (g_phoneWaiting && !tw::game::PropPending()) {
+            g_phoneWaiting = false;
+            g_phone.setStatus(tw::game::PropStatusCopy());
+        }
+        return;
+    }
+    if (!g_menu.visible() && !typing && up && !tw::game::FreeCamActive() &&
+        !tw::game::NoclipActive() && !tw::game::InputBlockActive() && tw::game::SpawnPlayerReady()) {
+        if (!tw::game::InputBlockReady()) tw::game::InputBlockInstall(GetModuleHandleW(nullptr));
+        if (tw::game::InputBlockReady()) {
+            g_phone.open(tw::game::PropModels());
+            tw::game::InputBlockPhoneSetActive(true);
+            TW_Log("Phone: custom overlay opened; native phone animation/UI unavailable");
+        } else TW_Log("Phone: input hold unavailable; not opening");
+        return;
+    }
+    if (!typing) {
+        if (up || padUp) g_menu.handleKey(tw::Key::Up);
+        if (down || padDown) g_menu.handleKey(tw::Key::Down);
+        if (left || padLeft) g_menu.handleKey(tw::Key::Left);
+        if (right || padRight) g_menu.handleKey(tw::Key::Right);
+        if (enter || padA) g_menu.handleKey(tw::Key::Select);
+        if (back || padB) g_menu.handleKey(tw::Key::Back);
+        if (pageUp) g_menu.jumpSection(-1);
+        if (pageDown) g_menu.jumpSection(1);
     }
 }
 
@@ -1147,6 +1188,38 @@ void renderSpawnHologram() {
     dl->AddCircle(ImVec2(frame.feetX, frame.feetY), 3.0f, IM_COL32(160, 245, 255, 200), 12, 1.5f);
 }
 
+// Drawn over the game; it does not pretend to be the original Scaleform phone.
+void renderPhone() {
+    if (!g_phone.visible()) return;
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float width = (std::min)(320.0f, display.x * 0.88f);
+    ImGui::SetNextWindowPos(ImVec2(display.x - 18.0f, display.y - 18.0f), ImGuiCond_Always, ImVec2(1, 1));
+    ImGui::SetNextWindowSize(ImVec2(width, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 18.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(18, 18));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.035f,0.055f,0.07f,0.96f));
+    ImGui::Begin("##custom_phone", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+                 ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::TextColored(ImVec4(0.31f,0.83f,0.83f,1), "CONTACTS");
+    ImGui::TextDisabled("Custom phone - experimental");
+    ImGui::Separator();
+    ImGui::TextColored(g_phone.selection()==0 ? ImVec4(1,0.83f,0.38f,1) : ImVec4(.8f,.85f,.86f,1),
+                       "%s Vehicle service", g_phone.selection()==0 ? ">" : " ");
+    ImGui::Text("   < %s >", g_phone.vehicleLabel().c_str());
+    ImGui::TextDisabled("   Spawns a vehicle nearby; no valet NPC");
+    ImGui::Spacing();
+    ImGui::TextColored(g_phone.selection()==1 ? ImVec4(1,0.83f,0.38f,1) : ImVec4(.8f,.85f,.86f,1),
+                       "%s Other contacts", g_phone.selection()==1 ? ">" : " ");
+    ImGui::TextDisabled("   Not available yet");
+    ImGui::Separator();
+    ImGui::TextWrapped("%s",g_phone.status().c_str());
+    ImGui::TextDisabled("Up/Down  |  Left/Right  |  Enter");
+    ImGui::TextDisabled("Backspace / Esc / F10 closes");
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+}
+
 void renderFrame() {
     const bool menuOn = g_menu.visible();
     // The APPEARANCE rows write g_style directly, so the only way to notice a change is to
@@ -1164,7 +1237,7 @@ void renderFrame() {
     const bool hudOn = tw::game::FreeCamHudLines(probe, 1) > 0;
     const bool previewOn = tw::game::HologramPreviewActive();
     const bool paintOn = tw::game::SkyPaintActive();
-    if (!menuOn && !hudOn && !tw::game::NoclipActive() && !previewOn && !paintOn) return;
+    if (!menuOn && !hudOn && !tw::game::NoclipActive() && !previewOn && !paintOn && !g_phone.visible()) return;
 
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
@@ -1176,6 +1249,7 @@ void renderFrame() {
     renderSpawnHologram();
 
     if (menuOn) renderMenu();
+    renderPhone();
 
     renderHotkeyHud();
 
@@ -1207,7 +1281,7 @@ HRESULT STDMETHODCALLTYPE hkPresent(IDXGISwapChain* sc, UINT sync, UINT flags) {
         // The camera thread reads the keyboard directly, so it has to be told when the
         // menu is the one using it - otherwise typing a name in Spawn Ped would also fly
         // the camera, spawn the hotkey ped and toggle noclip.
-        tw::game::FreeCamSetMenuOpen(g_menu.visible());
+        tw::game::FreeCamSetMenuOpen(g_menu.visible() || g_phone.visible());
         drainJobs();   // run queued actions on the game thread, then show results
         tw::game::AnimationTick();
         // The sky override is a per-frame job rather than a queued one: the game picks its

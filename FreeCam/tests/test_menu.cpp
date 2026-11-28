@@ -1,3 +1,4 @@
+#include "../menu/phone_ui.h"
 // test_menu.cpp - checks the menu model without Windows, ImGui or the game.
 //
 // The menu's contents are decided in menu_core.cpp, which is plain C++: what the entries
@@ -1906,6 +1907,19 @@ void testPhoneTrialMenu() {
     check(!hasHeader(bare, "PHONE (EXPERIMENTAL)"), "no phone actions without hooks");
 }
 
+void testCustomPhone() {
+    tw::PhoneUI phone;
+    phone.open({"object-physical-prop-foo", "object-physical-vehicle-car1",
+                "object-physical-vehicle-car2", "object-physical-vehicle-car1"});
+    check(phone.visible() && phone.vehicleCount() == 2, "phone filters and deduplicates vehicles");
+    check(phone.vehicleLabel() == "car1", "phone selects first vehicle");
+    phone.vehicleStep(-1); check(phone.vehicleLabel() == "car2", "phone vehicle selector wraps");
+    phone.move(1); phone.vehicleStep(1); check(phone.selection() == 1 && phone.vehicleLabel() == "car2", "other contact cannot change vehicle");
+    phone.move(-1); phone.close(); check(!phone.visible(), "phone closes");
+    phone.open({"other"}); check(phone.selectedVehicle().empty(), "phone handles no vehicles");
+    phone.close();
+}
+
 }  // namespace
 
 int main() {
@@ -1923,6 +1937,7 @@ int main() {
     testCameraModes();
     testPlayerAnimationMenu();
     testPhoneTrialMenu();
+    testCustomPhone();
     testBodyguardMenu();
     testSectionJump();
     testMissingHooksStillListed();

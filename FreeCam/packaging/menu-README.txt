@@ -1,3 +1,13 @@
+BUILD 42 - CUSTOM PHONE OVERLAY
+In the world, close the debug menu and press Up Arrow for a custom phone overlay.
+Up/Down choose a contact, Left/Right select a vehicle, Enter queues a vehicle
+spawn 8m ahead; Backspace, Esc or F10 closes the phone and releases its input hold.
+Use in an open area. The spawner cannot check for obstacles or traffic. It does
+not check vehicle ownership and does not provide a valet NPC. Other contacts,
+phone-in-hand animation and native Sleeping Dogs phone UI are not implemented.
+This feature has not been tested in-game. Optional phone-gate testing below is
+independent of this overlay and can change saved progress.
+
 BUILD 41 - EXPERIMENTAL PHONE GATES
 Back up game saves and LocalServer/state.json before trying this. Enter the world,
 open Insert, choose Try phone gates, close the menu and try the game's Up Arrow.

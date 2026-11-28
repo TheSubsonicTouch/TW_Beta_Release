@@ -133,6 +133,8 @@ std::string PropShortName(const std::string& model);
 // Queued like the NPC request and carried out by the camera thread.
 void PropRequest(const std::string& model);
 void PropRequestAt(const std::string& model, float metres);
+// Vehicle-only phone request: idle queue only, 8m ahead, no fallback onto the player.
+bool PropRequestVehicle(const std::string& model);
 bool PropPump();                   // one queued request, on the camera thread
 std::string PropStatusCopy();
 bool PropPending();

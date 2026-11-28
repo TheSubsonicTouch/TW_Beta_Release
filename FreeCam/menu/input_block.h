@@ -32,6 +32,8 @@ void InputBlockSetActive(bool on);
 bool InputBlockActive();
 bool InputBlockCameraActive();
 void InputBlockAnimationSetActive(bool on);
+// Independent phone UI owner; never releases camera/animation holds.
+void InputBlockPhoneSetActive(bool on);
 
 // True when this window message must not reach the game. Called from the window
 // procedure after ImGui has had its look at the message.

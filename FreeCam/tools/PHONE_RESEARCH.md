@@ -69,3 +69,22 @@ reliably distinguish the game's own later changes, recover after profile/snapsho
 replacement, crash or exit, or undo a save made during the experiment. Back up
 both game saves and the local-server profile before trying it. Do not experiment
 during a mission. The new menu actions are opt-in and do not run at startup.
+
+## Build 42: custom overlay (not native PDA)
+
+The game did not respond to the prior native-gate trial. This build adds a
+custom ImGui phone-like contacts panel when Up is pressed in-world with the
+menu closed and camera/noclip/input holds inactive. The phone takes its own
+input-hold bit; Backspace/Esc/F10, loss of focus or player, or entering the debug
+menu releases that bit. It does not clear the camera or animation's holds.
+
+The only available service selects a vehicle prefab from the existing prop
+catalog and requests the existing spawner 8 m ahead. The vehicle request refuses
+an already busy prop queue, and **does not** use the spawner's old fallback of
+placing an object on the player. There is no road/traffic/collision clearance
+check or ownership check, and success/failure is the existing spawner's report,
+not proof of a usable or delivered car. Other contacts are marked unavailable.
+No in-hand prop or phone animation, original PDA UI, NPC valet, call dialogue or
+call handler has been restored. The optional native stat-gate experiment remains
+separate, is not required for this overlay, and can affect saved progress.
+In-game behavior and control release remain unverified.

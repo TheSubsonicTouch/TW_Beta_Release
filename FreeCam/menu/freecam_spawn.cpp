@@ -366,6 +366,7 @@ struct Request {
     std::string model;
     bool hostile = false;
     bool bodyguard = false;
+    bool allowPlayerFallback = true;
     float metres = 3.0f;       // how far in front; 0 puts the NPC where the player stands
     ULONGLONG firstTry = 0;    // when it was asked for, for the retry deadline
     ULONGLONG lastTry = 0;     // when it was last attempted, for the gap between attempts
@@ -669,7 +670,7 @@ std::string ShortPropName(const std::string &model) {
     return model;
 }
 
-std::string DoSpawnProp(const std::string &model, float metres, bool *retry) {
+std::string DoSpawnProp(const std::string &model, float metres, bool allowPlayerFallback, bool *retry) {
     if (retry) *retry = false;
     if (model.empty()) return "Prop: no model selected";
     if (g_propBlocked) {
@@ -717,7 +718,7 @@ std::string DoSpawnProp(const std::string &model, float metres, bool *retry) {
     char whereBuf[32];
     std::snprintf(whereBuf, sizeof whereBuf, "%.0f m ahead", static_cast<double>(metres));
     const char *where = metres > 0.05f ? whereBuf : "on you";
-    if (!out.created && metres > 0.05f) {
+    if (!out.created && metres > 0.05f && allowPlayerFallback) {
         TW_Log("Prop: nothing placed %s, trying the player's own position", where);
         Outcome again;
         CallSpawnChain(model.c_str(), player, &again);
@@ -1330,6 +1331,7 @@ void PropRequestAt(const std::string &model, float metres) {
     Lock();
     g_propRequest.model = model;
     g_propRequest.metres = metres;
+    g_propRequest.allowPlayerFallback = true;
     g_propRequest.firstTry = GetTickCount64();
     g_propRequest.lastTry = 0;
     g_propRequest.tries = 0;
@@ -1340,6 +1342,26 @@ void PropRequestAt(const std::string &model, float metres) {
 }
 
 void PropRequest(const std::string &model) { PropRequestAt(model, 3.0f); }
+
+// Phone vehicle request never falls back to placing a car on the player.
+// Reserve only an idle prop queue, so a call does not replace another queued spawn.
+bool PropRequestVehicle(const std::string &model) {
+    const std::string prefix = "object-physical-vehicle-";
+    if (model.compare(0, prefix.size(), prefix) != 0 || model.size() <= prefix.size() ||
+        !FreeCamEnsureThread()) return false;
+    Lock();
+    if (g_propPending) { Unlock(); return false; }
+    g_propRequest.model = model;
+    g_propRequest.metres = 8.0f;
+    g_propRequest.allowPlayerFallback = false;
+    g_propRequest.firstTry = GetTickCount64();
+    g_propRequest.lastTry = 0;
+    g_propRequest.tries = 0;
+    g_propPending = true;
+    Unlock();
+    TW_Log("Phone: queued vehicle %s 8 m ahead; no player-position fallback", model.c_str());
+    return true;
+}
 
 bool PropPump() {
     Lock();
@@ -1359,7 +1381,7 @@ bool PropPump() {
     Unlock();
 
     bool retry = false;
-    const std::string status = DoSpawnProp(request.model, request.metres, &retry);
+    const std::string status = DoSpawnProp(request.model, request.metres, request.allowPlayerFallback, &retry);
     const bool waiting = retry && (now - request.firstTry) < kRetryForMs;
 
     Lock();
