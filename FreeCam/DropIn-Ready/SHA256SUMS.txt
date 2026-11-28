@@ -1,7 +1,0 @@
-SHA-256 of every file in this package.
-Check one with:  certutil -hashfile dinput8.dll SHA256
-or in PowerShell: Get-FileHash -Algorithm SHA256 <file>
-
-3d3b282c46d40be2c15bdbf0bbdc9708c16774a34de0dc5042772d48d9d6c956  START-HERE.txt
-539f03592120334dcf08b967adff7467e4e73966853134d7566ef1bdec68e196  dinput8.dll
-21bef4273e120dfa682cb9803b43d6cd7d7a6e9b1adf2e8a4588d41de0e2ccfb  README.txt
