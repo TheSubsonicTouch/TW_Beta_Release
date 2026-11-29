@@ -31,6 +31,16 @@ STATIC_BYTES = {
     ),
     "Water surface enable default (0x228293e)": (0x228293E, bytes([1])),
     "Exterior world enable default (0x228294c)": (0x228294C, bytes([1])),
+    "UFG::Camera::GetProjectionMatrix accessor (0xcfbf0, 25B)": (
+        0xCFBF0,
+        b"\x80\xb9\x00\x01\x00\x00\x00\x48\x8d\x81\x90\x01\x00\x00\x75\x07"
+        b"\x48\x8d\x81\xc0\x00\x00\x00\xf3\xc3",
+    ),
+    "UFG::Camera::GetViewMatrix accessor (0xcfc30, 22B)": (
+        0xCFC30,
+        b"\x80\xb9\x00\x01\x00\x00\x00\x48\x8d\x81\x10\x01\x00\x00\x75\x04"
+        b"\x48\x8d\x41\x40\xf3\xc3",
+    ),
 }
 
 CONST_RVAS_RE = re.compile(

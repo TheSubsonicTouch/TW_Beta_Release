@@ -1,6 +1,5 @@
 #include "../menu/menu_repeat.h"
 #include "../menu/frame_pacer.h"
-#include "../menu/phone_ui.h"
 // test_menu.cpp - checks the menu model without Windows, ImGui or the game.
 //
 // The menu's contents are decided in menu_core.cpp, which is plain C++: what the entries
@@ -1894,33 +1893,8 @@ void testPlayerAnimationMenu() {
     check(stopped == 1 && menu.status() == "stop queued", "stop invokes the hook");
     tw::Menu bare; tw::DebugHooks noHooks; tw::buildDebugMenu(bare, noHooks);
     check(!hasHeader(bare, "PLAYER ANIMATION"), "no unsupported animation section");
-}
-
-void testPhoneTrialMenu() {
-    tw::Menu menu; tw::DebugHooks hooks; int started = 0, undone = 0;
-    hooks.tryPhone = [&started]() { ++started; return std::string("trial queued"); };
-    hooks.undoPhone = [&undone]() { ++undone; return std::string("undo queued"); };
-    tw::buildDebugMenu(menu, hooks); menu.setVisible(true);
-    check(hasHeader(menu, "PHONE (EXPERIMENTAL)"), "experimental phone section visible");
-    selectLabel(menu, "Try phone gates"); menu.handleKey(tw::Key::Select);
-    check(started == 1 && menu.status() == "trial queued", "phone attempt is explicitly requested");
-    selectLabel(menu, "Undo phone gates"); menu.handleKey(tw::Key::Select);
-    check(undone == 1 && menu.status() == "undo queued", "phone undo is explicitly requested");
-    tw::Menu bare; tw::DebugHooks empty; tw::buildDebugMenu(bare, empty);
-    check(!hasHeader(bare, "PHONE (EXPERIMENTAL)"), "no phone actions without hooks");
-}
-
-void testCustomPhone() {
-    tw::PhoneUI phone;
-    phone.open({"object-physical-prop-foo", "object-physical-vehicle-car1",
-                "object-physical-vehicle-car2", "object-physical-vehicle-car1"});
-    check(phone.visible() && phone.vehicleCount() == 2, "phone filters and deduplicates vehicles");
-    check(phone.vehicleLabel() == "car1", "phone selects first vehicle");
-    phone.vehicleStep(-1); check(phone.vehicleLabel() == "car2", "phone vehicle selector wraps");
-    phone.move(1); phone.vehicleStep(1); check(phone.selection() == 1 && phone.vehicleLabel() == "car2", "other contact cannot change vehicle");
-    phone.move(-1); phone.close(); check(!phone.visible(), "phone closes");
-    phone.open({"other"}); check(phone.selectedVehicle().empty(), "phone handles no vehicles");
-    phone.close();
+    check(!hasHeader(menu, "PHONE (EXPERIMENTAL)") && !hasLabel(menu, "Try phone gates") &&
+          !hasLabel(menu, "Undo phone gates"), "phone mod removed from menu");
 }
 
 void testFramePacer() {
@@ -2173,8 +2147,6 @@ int main() {
     testHologram();
     testCameraModes();
     testPlayerAnimationMenu();
-    testPhoneTrialMenu();
-    testCustomPhone();
     testMenuAccessibility();
     testSliderFormattingAndDrag();
     testCollapsibleSections();

@@ -1,12 +1,20 @@
+BUILD 47 - FREECAM DOUBLE-BUFFER FOV FIX & PHONE MOD REMOVAL
+- Fixed Free Camera alternating-frame FOV jolt: TriadWars.exe double-buffers
+  UFG::Camera matrices via selector [rcx + 0x100]. FreeCam no longer pokes raw
+  projection memory (+0xc0 / +0x190); native game projection stays untouched by
+  default, and custom Free Camera FOV overrides cleanly via the GetProjectionMatrix
+  (0xcfbf0) accessor detour across both double buffers.
+- Removed the experimental custom phone overlay and phone stat-gate mod.
+
 BUILD 46 - UI OVERHAUL, BUG FIXES & SLEEPING DOGS MOD SUITE
 - Redesigned Debug Menu UI: crimson/gold banner with live active-mode badges,
   instant search filter, collapsible [+] / [-] section cards, single-click pill
   switches, filled mouse-draggable sliders with decimal formatting, clickable
   < / > selectors, pinned status toast bar, and optional Rainbow Accent mode.
 - Fixed embedded dragon & pattern backdrop loading from dinput8.dll, full mouse
-  & DirectInput blocking while the menu or PDA phone is open, F1 + Insert menu
-  toggle, Weather preset application, prop spawner fault reset, D-Pad Up/Down
-  navigation in the custom phone, and wardrobe undo backup preservation.
+  & DirectInput blocking while the menu is open, F1 + Insert menu toggle,
+  Weather preset application, prop spawner fault reset, and wardrobe undo backup
+  preservation.
 - Ported compatible Sleeping Dogs mods (SD-ModMenu, SD-RenderTweaker,
   TheoryEngine/SDK, Camera-Mod) verified against retail TriadWars.exe:
     * CAMERA: Gameplay FOV slider, lock toggle, and reset
@@ -38,32 +46,6 @@ BUILD 44 - DEBUG MENU USABILITY
   The current section, status and keyboard help stay visible above the scrollable rows.
   Actions and toggles still require selecting a row before clicking it again.
   Counts avoid copying large spawn lists every frame. No measured FPS or in-game validation.
-
-BUILD 43 - EXPERIMENTAL PHONE ANIMATION
-Opening the custom phone attempts LOC_PDA_IDLE once, using the existing player
-animation path. The name comes from Sleeping Dogs data and may be missing or
-display incorrectly in Triad Wars. The attempt times out after eight seconds;
-closing the phone stops only its own request. The phone remains open until closed.
-No phone prop is attached to the hand; the animation and controls need in-game
-verification. Backspace, Escape or F10 closes the phone.
-
-BUILD 42 - CUSTOM PHONE OVERLAY
-In the world, close the debug menu and press Up Arrow for a custom phone overlay.
-Up/Down choose a contact, Left/Right select a vehicle, Enter queues a vehicle
-spawn 8m ahead; Backspace, Esc or F10 closes the phone and releases its input hold.
-Use in an open area. The spawner cannot check for obstacles or traffic. It does
-not check vehicle ownership and does not provide a valet NPC. Other contacts,
-phone-in-hand animation and native Sleeping Dogs phone UI are not implemented.
-This feature has not been tested in-game. Optional phone-gate testing below is
-independent of this overlay and can change saved progress.
-
-BUILD 41 - EXPERIMENTAL PHONE GATES
-Back up game saves and LocalServer/state.json before trying this. Enter the world,
-open Insert, choose Try phone gates, close the menu and try the game's Up Arrow.
-No phone UI, contact call or valet delivery has been verified or implemented.
-Undo phone gates only attempts to restore the current in-memory profile; saves,
-profile changes, crashes and game changes can make undo incomplete. F10 does not
-undo phone flags. The native setter's thread-safety is unknown.
 
 Triad Wars - Free Camera
 ========================

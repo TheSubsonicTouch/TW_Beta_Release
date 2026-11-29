@@ -17,7 +17,7 @@ namespace tw {
 namespace game {
 namespace {
 
-volatile LONG g_blocked = 0; // bit 0 camera, bit 1 animation, bit 2 phone, bit 3 menu
+volatile LONG g_blocked = 0; // bit 0 camera, bit 1 animation, bit 3 menu
 char          g_status[256] = "not installed";
 volatile LONG g_installing = 0;
 int           g_iatCount = 0;
@@ -340,10 +340,6 @@ bool InputBlockActive() { return g_blocked != 0; }
 bool InputBlockCameraActive() { return (g_blocked & 1) != 0; }
 void InputBlockAnimationSetActive(bool on) {
     if (on) InterlockedOr(&g_blocked, 2); else InterlockedAnd(&g_blocked, ~2L);
-}
-
-void InputBlockPhoneSetActive(bool on) {
-    if (on) InterlockedOr(&g_blocked, 4); else InterlockedAnd(&g_blocked, ~4L);
 }
 
 void InputBlockMenuSetActive(bool on) {

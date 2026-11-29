@@ -124,6 +124,12 @@ Accessor g_viewAcc = { 0xcfc30, "view",
                 "\x48\x8d\x41\x40\xf3\xc3", 22),
     0x40, 0x110 };
 
+//         cmp byte ptr [rcx+0x100], 0 / lea rax,[rcx+0x190] / jne +7 / lea rax,[rcx+0xc0] / ret
+Accessor g_projAcc = { 0xcfbf0, "projection",
+    std::string("\x80\xb9\x00\x01\x00\x00\x00\x48\x8d\x81\x90\x01\x00\x00\x75\x07"
+                "\x48\x8d\x81\xc0\x00\x00\x00\xf3\xc3", 25),
+    0xc0, 0x190 };
+
 constexpr float  kNearRadius   = 200.0f;    // a camera further than this from the player is not the game camera
 constexpr size_t kObjectBytes  = 0x200;     // enough for all three matrices
 constexpr int    kLookKey      = VK_RBUTTON;
@@ -179,9 +185,11 @@ volatile LONG g_accessorAnswers = 0; // of those, the ones answered with our pos
 POINT    g_lookOrigin = {};
 bool     g_looking = false;
 float    g_speed = 30.0f;
-volatile LONG g_projectionStatus = 0; // 0 off, 1 written, 2 unsupported, 3 unavailable
-volatile LONG g_fovTenths = 600;  // published to the menu
-float    g_flightClock = 0.0f;     // seconds of flight, the keyframe clock
+volatile LONG g_projectionStatus = 0; // 0 native/off, 1 override active, 2 unsupported, 3 unavailable
+volatile LONG g_fovTenths = 600;      // published to the menu
+bool     g_fovCustom = false;         // false = pass game's native projection untouched (no FOV jolt)
+bool     g_pathHasCustomFov = false;  // true only if a keyframe was recorded while g_fovCustom was on
+float    g_flightClock = 0.0f;        // seconds of flight, the keyframe clock
 
 // the path is kept across switching free cam off and on again
 fc_keyframe g_savedPath[FC_MAX_KEYS];
@@ -197,30 +205,44 @@ int    g_panSamples = 0;   // game camera poses seen while following (the turns 
 ULONGLONG g_lastPlayReport = 0;   // last "playback ... of ... s" line
 
 
-// Publish a coherent pose to accessor callers. The accessor can run on another
-// thread while the camera worker updates g_state; never expose a shared mutable
-// matrix or read a half-updated pose from there.
+// Publish a coherent pose to accessor callers. Uses 16-byte-aligned lock-free output
+// rings rather than MinGW thread_local (__emutls_get_address) on game render threads,
+// and never pokes the double-buffered projection matrix in camera memory.
 SRWLOCK g_viewLock = SRWLOCK_INIT;
 fc_mat g_publishedView;
-void *g_publishedObject = nullptr;
-void *g_publishedOriginalView = nullptr;
-thread_local fc_mat g_threadView;
+void  *g_publishedObject = nullptr;
+void  *g_publishedOriginalView = nullptr;
+float  g_publishedFov = 60.0f;
+bool   g_publishedFovOverride = false;
+int    g_publishedTransposed = 0;
+
+alignas(16) fc_mat g_viewRing[16];
+volatile LONG g_viewRingIdx = 0;
+alignas(16) fc_mat g_projRing[16];
+volatile LONG g_projRingIdx = 0;
 
 void PublishView() {
     fc_mat view, output;
     fc_mat_from_pose(&view, g_state.pos, g_state.yaw, g_state.pitch, g_cam.viewSign);
     if (g_cam.transposed) fc_mat_transpose(&view, &output); else output = view;
+    const bool wantProjOverride = g_fovCustom || (fc_playing(&g_state) && g_pathHasCustomFov);
     AcquireSRWLockExclusive(&g_viewLock);
     g_publishedView = output;
     g_publishedObject = g_cam.obj;
     g_publishedOriginalView = g_cam.obj ? g_cam.obj + g_cam.viewOff : nullptr;
+    g_publishedFov = g_state.fov;
+    g_publishedFovOverride = wantProjOverride;
+    g_publishedTransposed = g_cam.transposed;
     ReleaseSRWLockExclusive(&g_viewLock);
+    if (!wantProjOverride) InterlockedExchange(&g_projectionStatus, g_live ? 4 : 0);
 }
 void ClearPublishedView() {
     AcquireSRWLockExclusive(&g_viewLock);
     g_publishedObject = nullptr;
     g_publishedOriginalView = nullptr;
+    g_publishedFovOverride = false;
     ReleaseSRWLockExclusive(&g_viewLock);
+    InterlockedExchange(&g_projectionStatus, 0);
 }
 
 Probe     g_probes[kProbeSlots] = {};
@@ -773,24 +795,70 @@ void *CallOriginal(Accessor &acc, void *self) {
 extern "C" void *FreeCamViewAccessor(void *self) {
     InterlockedIncrement(&g_accessorCalls);
     void *originalView = nullptr;
+    fc_mat localView;
     bool ours = false;
     AcquireSRWLockShared(&g_viewLock);
     if (self && self == g_publishedObject) {
-        g_threadView = g_publishedView;
+        localView = g_publishedView;
         originalView = g_publishedOriginalView;
         ours = true;
     }
     ReleaseSRWLockShared(&g_viewLock);
     if (ours) {
+        const LONG slot = InterlockedIncrement(&g_viewRingIdx) & 15;
+        g_viewRing[slot] = localView;
         InterlockedIncrement(&g_accessorAnswers);
         TouchProbe(self, originalView);
-        return &g_threadView;
+        return &g_viewRing[slot];
     }
     void *answer = CallOriginal(g_viewAcc, self);
     // The renderer asking about a camera is the one reliable statement about which
     // camera it draws - remember it, and how often.
     if (answer && self) RecordProbe(self, answer);
     return answer;
+}
+
+// Projection accessor detour (0xcfbf0): leaves the game's native projection matrix
+// completely untouched unless the user explicitly changed Free camera FOV. When active,
+// scales the exact buffer (+0xc0 or +0x190) selected by [rcx+0x100] so both double
+// buffers match and the camera never jolts between frames.
+extern "C" void *FreeCamProjAccessor(void *self) {
+    void *answer = CallOriginal(g_projAcc, self);
+    if (!answer || !self) return answer;
+
+    bool overrideFov = false;
+    float fov = 60.0f;
+    int transposed = 0;
+    AcquireSRWLockShared(&g_viewLock);
+    if (self == g_publishedObject && g_publishedFovOverride) {
+        overrideFov = true;
+        fov = g_publishedFov;
+        transposed = g_publishedTransposed;
+    }
+    ReleaseSRWLockShared(&g_viewLock);
+
+    if (!overrideFov) return answer;
+
+    fc_mat m;
+    std::memcpy(&m, answer, sizeof m);
+    if (transposed) {
+        fc_mat tmp;
+        fc_mat_transpose(&m, &tmp);
+        if (!fc_projection_fov(&tmp, fov)) {
+            InterlockedExchange(&g_projectionStatus, 2);
+            return answer;
+        }
+        fc_mat_transpose(&tmp, &m);
+    } else {
+        if (!fc_projection_fov(&m, fov)) {
+            InterlockedExchange(&g_projectionStatus, 2);
+            return answer;
+        }
+    }
+    const LONG slot = InterlockedIncrement(&g_projRingIdx) & 15;
+    g_projRing[slot] = m;
+    InterlockedExchange(&g_projectionStatus, 1);
+    return &g_projRing[slot];
 }
 
 // Where the accessor actually lives: the recorded RVA if the bytes there match, else
@@ -1058,9 +1126,11 @@ bool RemoveDetour(Accessor &acc) {
 }
 
 bool EnsureDetours() {
-    // Only the view accessor is patched. It is the one the renderer draws with, and one
-    // patch is one thing that can go wrong; the world matrix is written in memory.
-    return InstallDetour(g_viewAcc, reinterpret_cast<void *>(&FreeCamViewAccessor));
+    // Patch the view accessor (required for flight) and the projection accessor (used
+    // only when the user adjusts Free camera FOV, otherwise a pure pass-through).
+    const bool viewOk = InstallDetour(g_viewAcc, reinterpret_cast<void *>(&FreeCamViewAccessor));
+    InstallDetour(g_projAcc, reinterpret_cast<void *>(&FreeCamProjAccessor));
+    return viewOk;
 }
 
 // --- following the player's camera -------------------------------------------
@@ -1154,59 +1224,30 @@ void RestoreMatrices() {
     WriteRaw(g_cam.savedWorld, g_cam.savedView);
 }
 
-// Only touch the two focal-scale elements of a verified perspective projection.
-// Keep the latest game-written pair and restore only if our pair is still there.
-struct ProjectionOverride {
-    uint8_t* address = nullptr;
-    float originalX = 0, originalY = 0, writtenX = 0, writtenY = 0;
-    bool owned = false;
-} g_projection;
-
-void RestoreProjection() {
+// Read the camera's native vertical FOV (in degrees) from its perspective matrix without
+// modifying camera memory. Used to seed g_state.fov when FreeCam starts so the slider
+// shows the real game FOV and recording keyframes preserves it.
+float ReadCameraNativeFovDeg(const Camera &cam) {
+    if (!cam.obj) return 0.0f;
+    uint8_t *address = cam.obj + cam.projOff;
     __try {
-        if (g_projection.owned && CameraStillThere() && g_cam.obj &&
-            g_projection.address == g_cam.obj + g_cam.projOff &&
-            Writable(g_projection.address, sizeof(fc_mat))) {
-            float* p = reinterpret_cast<float*>(g_projection.address);
-            if (fabsf(p[0] - g_projection.writtenX) < 0.0001f &&
-                fabsf(p[5] - g_projection.writtenY) < 0.0001f) {
-                p[0] = g_projection.originalX; p[5] = g_projection.originalY;
-            }
+        if (!Readable(address, sizeof(fc_mat))) return 0.0f;
+        fc_mat m;
+        std::memcpy(&m, address, sizeof m);
+        if (cam.transposed) {
+            fc_mat tmp;
+            fc_mat_transpose(&m, &tmp);
+            m = tmp;
         }
-    } __except (EXCEPTION_EXECUTE_HANDLER) {}
-    g_projection = ProjectionOverride{};
-    InterlockedExchange(&g_projectionStatus, 0);
-}
-
-void WriteProjectionFov(float fov) {
-    if (!g_cam.obj) return;
-    uint8_t* address = g_cam.obj + g_cam.projOff;
-    __try {
-        if (!Readable(address, sizeof(fc_mat)) || !Writable(address, sizeof(fc_mat))) {
-            InterlockedExchange(&g_projectionStatus, 3); return;
-        }
-        fc_mat m; std::memcpy(&m, address, sizeof m);
-        const float x = m.m[0], y = m.m[5];
-        if (!fc_projection_fov(&m, fov)) {
-            InterlockedExchange(&g_projectionStatus, 2);
-            static bool warned = false;
-            if (!warned) { TW_Log("FreeCam FOV: camera projection was not a verified perspective matrix; no write made"); warned = true; }
-            return;
-        }
-        if (!g_projection.owned || g_projection.address != address ||
-            fabsf(x - g_projection.writtenX) > 0.0001f ||
-            fabsf(y - g_projection.writtenY) > 0.0001f) {
-            g_projection.address = address;
-            g_projection.originalX = x; g_projection.originalY = y;
-        }
-        float* p = reinterpret_cast<float*>(address);
-        p[0] = m.m[0]; p[5] = m.m[5];
-        g_projection.writtenX = m.m[0]; g_projection.writtenY = m.m[5];
-        g_projection.owned = true;
-        InterlockedExchange(&g_projectionStatus, 1);
+        if (!fc_mat_is_projection(&m)) return 0.0f;
+        const float yScale = fabsf(m.m[5]);
+        if (yScale <= 0.05f || yScale > 20.0f) return 0.0f;
+        float deg = 2.0f * atanf(1.0f / yScale) * 57.2957795f;
+        if (deg < 20.0f) deg = 20.0f;
+        if (deg > 120.0f) deg = 120.0f;
+        return deg;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
-        g_projection = ProjectionOverride{};
-        InterlockedExchange(&g_projectionStatus, 3);
+        return 0.0f;
     }
 }
 
@@ -1230,7 +1271,6 @@ bool FollowCameraSwitch() {
         if (!TakeCandidate(p.obj, p.viewPtr, p.calls, player, havePlayer, &next,
                            "the camera the renderer switched to", false))
             continue;
-        RestoreProjection();
         g_cam = next;      // the pose in g_state carries straight over
         PublishView();
         TW_Log("FreeCam: the game switched cameras; carrying on from %.1f %.1f %.1f",
@@ -1577,6 +1617,7 @@ bool CamRecordKeyframe(std::string *why) {
         *why = buf;
         return false;
     }
+    if (g_fovCustom) g_pathHasCustomFov = true;
     char buf[96];
     std::snprintf(buf, sizeof buf, "keyframe %d recorded - move, then record another", n);
     *why = buf;
@@ -1614,6 +1655,7 @@ bool CamClearPath(std::string *why) {
     const int had = g_state.path_count;
     fc_path_clear(&g_state);
     g_savedPathCount = 0;
+    g_pathHasCustomFov = false;
     char buf[80];
     if (had > 0) {
         std::snprintf(buf, sizeof buf, "cleared %d keyframe%s", had, had == 1 ? "" : "s");
@@ -1673,8 +1715,10 @@ void ApplyMenuAction(int action, int arg, std::string *why) {
         if (arg < 20) arg = 20;
         if (arg > 120) arg = 120;
         if (fc_playing(&g_state)) { *why = "FOV: stop playback before editing"; return; }
+        g_fovCustom = true;
         g_state.fov = static_cast<float>(arg);
         InterlockedExchange(&g_fovTenths, arg * 10);
+        if (g_live) PublishView();
         char buf[64]; std::snprintf(buf, sizeof buf, "Free camera FOV: %d degrees", arg);
         *why = buf; return;
     }
@@ -1937,7 +1981,17 @@ bool StartFlying() {
         std::memcpy(g_savedPath, g_state.path, sizeof(fc_keyframe) * (size_t)g_savedPathCount);
     }
     fc_init(&g_state, &cfg);
-    g_state.fov = static_cast<float>(InterlockedCompareExchange(&g_fovTenths, 0, 0)) / 10.0f;
+    if (!g_fovCustom) {
+        const float nativeFov = ReadCameraNativeFovDeg(g_cam);
+        if (nativeFov >= 20.0f && nativeFov <= 120.0f) {
+            g_state.fov = nativeFov;
+            InterlockedExchange(&g_fovTenths, static_cast<LONG>(nativeFov * 10.0f + 0.5f));
+        } else {
+            g_state.fov = static_cast<float>(InterlockedCompareExchange(&g_fovTenths, 0, 0)) / 10.0f;
+        }
+    } else {
+        g_state.fov = static_cast<float>(InterlockedCompareExchange(&g_fovTenths, 0, 0)) / 10.0f;
+    }
     if (g_savedPathCount > 0) {
         g_state.path_count = g_savedPathCount;
         std::memcpy(g_state.path, g_savedPath, sizeof(fc_keyframe) * (size_t)g_savedPathCount);
@@ -1975,7 +2029,6 @@ bool StartFlying() {
 
 void StopFlying() {
     ClearPublishedView();
-    RestoreProjection();
     InputBlockSetActive(false);      // the controls are the player's again
     g_playerFree = 0;                // and the next flight starts with the player held
     fc_play_stop(&g_state);
@@ -2058,8 +2111,21 @@ void PublishCameraMatrices() {
     LONG valid = 0;
     if (cam.obj && Readable(cam.obj + cam.viewOff, 64) &&
         Readable(cam.obj + cam.projOff, 64)) {
-        std::memcpy(&view, cam.obj + cam.viewOff, 64);
+        if (g_live && cam.obj == g_cam.obj) {
+            view = g_publishedView;
+        } else {
+            std::memcpy(&view, cam.obj + cam.viewOff, 64);
+        }
         std::memcpy(&proj, cam.obj + cam.projOff, 64);
+        if (g_live && cam.obj == g_cam.obj && g_publishedFovOverride) {
+            if (cam.transposed) {
+                fc_mat tmp;
+                fc_mat_transpose(&proj, &tmp);
+                if (fc_projection_fov(&tmp, g_state.fov)) fc_mat_transpose(&tmp, &proj);
+            } else {
+                fc_projection_fov(&proj, g_state.fov);
+            }
+        }
         if (fc_mat_is_projection(&proj)) valid = 1;
     }
     InterlockedIncrement(&g_shot.seq);          // now odd: a reader must not trust it
@@ -2151,10 +2217,12 @@ DWORD WINAPI Loop(LPVOID) {
             tw::game::HologramSetPreview(false);   // and the preview's camera with it
             fc_freeze(&g_state, 0);
             g_playerFree = 0;             // the player keeps the controls; nothing is left set
+            g_fovCustom = false;
             InputBlockSetActive(false);
             g_want = 0;
             if (g_live) StopFlying();
             RemoveDetour(g_viewAcc);
+            RemoveDetour(g_projAcc);
             g_detourTried = false;
             g_detourOk = false;
             g_previewCam.obj = nullptr;   // the hook it was found through is gone
@@ -2211,7 +2279,6 @@ DWORD WINAPI Loop(LPVOID) {
             if (++lost < 30) { Sleep(1); continue; }
             TW_Log("FreeCam: the camera object is gone from %p, resolving again", g_cam.obj);
             ClearPublishedView();
-            g_projection = ProjectionOverride{}; // stale object: never restore into reused memory
             InterlockedExchange(&g_projectionStatus, 3);
             g_cam.obj = nullptr;
             lost = 0;
@@ -2295,7 +2362,6 @@ DWORD WINAPI Loop(LPVOID) {
 
         if (got) {
             PublishView();
-            WriteProjectionFov(g_state.fov);
             InterlockedExchange(&g_fovTenths, static_cast<LONG>(g_state.fov * 10.0f + 0.5f));
             fc_mat view;
             fc_mat_from_pose(&view, g_state.pos, g_state.yaw, g_state.pitch, g_cam.viewSign);
@@ -2445,10 +2511,11 @@ bool FreeCamPlaying() { return g_live != 0 && fc_playing(&g_state) != 0; }
 int FreeCamKeyframeCount() { return g_state.path_count; }
 const char* FreeCamFovStatus() {
     switch (InterlockedCompareExchange(&g_projectionStatus, 0, 0)) {
-    case 1: return "projection written (test in game)";
+    case 1: return "custom FOV active (accessor hook)";
     case 2: return "unsupported projection";
     case 3: return "projection unavailable";
-    default: return "free camera off / searching";
+    case 4: return "native game FOV (untouched)";
+    default: return "free camera off / native FOV";
     }
 }
 float FreeCamFov() { return static_cast<float>(InterlockedCompareExchange(&g_fovTenths, 0, 0)) / 10.0f; }

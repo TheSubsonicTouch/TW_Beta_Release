@@ -50,7 +50,7 @@ cp assets/triadmenu_bg.png assets/triadmenu_dragon.png "$OUT/src/assets/"
 cp freecam_game.h freecam_game.cpp freecam_spawn.h freecam_spawn.cpp \
    freecam_spawn_models.h \
    freecam_animation.h freecam_animation.cpp \
-   freecam_phone.h freecam_phone.cpp phone_ui.h phone_ui.cpp menu_repeat.h frame_pacer.h \
+   menu_repeat.h frame_pacer.h \
    freecam_noclip.h freecam_noclip.cpp freecam_weather.h freecam_weather.cpp \
    freecam_sky.h freecam_sky.cpp \
    freecam_hologram.h freecam_hologram.cpp \
@@ -116,7 +116,7 @@ compile_cpp() {
 for f in src/dinput8_proxy.cpp src/win_menu.cpp src/menu_core.cpp src/log.cpp \
          src/game_hooks.cpp src/asset_names.cpp src/spawn_guard_stub.cpp \
          src/freecam_game.cpp src/freecam_spawn.cpp src/freecam_noclip.cpp \
-         src/freecam_animation.cpp src/freecam_phone.cpp src/phone_ui.cpp \
+         src/freecam_animation.cpp \
          src/freecam_weather.cpp src/freecam_sky.cpp src/freecam_hologram.cpp \
          src/freecam_unlock.cpp src/freecam_unlock_rules.cpp \
          src/freecam_wardrobe.cpp src/freecam_sd_gameplay.cpp \

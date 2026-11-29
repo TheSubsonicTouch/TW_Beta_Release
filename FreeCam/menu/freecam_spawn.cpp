@@ -1343,26 +1343,6 @@ void PropRequestAt(const std::string &model, float metres) {
 
 void PropRequest(const std::string &model) { PropRequestAt(model, 3.0f); }
 
-// Phone vehicle request never falls back to placing a car on the player.
-// Reserve only an idle prop queue, so a call does not replace another queued spawn.
-bool PropRequestVehicle(const std::string &model) {
-    const std::string prefix = "object-physical-vehicle-";
-    if (model.compare(0, prefix.size(), prefix) != 0 || model.size() <= prefix.size() ||
-        !FreeCamEnsureThread()) return false;
-    Lock();
-    if (g_propPending) { Unlock(); return false; }
-    g_propRequest.model = model;
-    g_propRequest.metres = 8.0f;
-    g_propRequest.allowPlayerFallback = false;
-    g_propRequest.firstTry = GetTickCount64();
-    g_propRequest.lastTry = 0;
-    g_propRequest.tries = 0;
-    g_propPending = true;
-    Unlock();
-    TW_Log("Phone: queued vehicle %s 8 m ahead; no player-position fallback", model.c_str());
-    return true;
-}
-
 bool PropPump() {
     Lock();
     if (!g_propPending) {

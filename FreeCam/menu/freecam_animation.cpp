@@ -31,7 +31,6 @@ constexpr ULONGLONG kSettleMs = 1000;
 uintptr_t g_owner = 0, g_creature = 0;
 ULONGLONG g_deadline = 0, g_playAt = 0;
 bool g_running = false, g_pending = false, g_f10 = false, g_faulted = false;
-bool g_phoneOwned = false;
 std::string g_name;
 char g_status[100] = "idle";
 
@@ -101,7 +100,7 @@ int request(uintptr_t creature, const char* name) {
     } __except(EXCEPTION_EXECUTE_HANDLER) { return -1; }
 }
 void releaseControls() {
-    InputBlockAnimationSetActive(false); g_running = false; g_pending = false; g_phoneOwned = false;
+    InputBlockAnimationSetActive(false); g_running = false; g_pending = false;
     g_deadline = g_playAt = 0; g_name.clear();
 }
 }
@@ -141,19 +140,6 @@ std::string AnimationStop() {
     std::snprintf(g_status,sizeof g_status,"stopped / animation hold released");
     return was ? "Animation stop requested; controls released" : "Animation: not playing";
 }
-std::string AnimationPhoneStart() {
-    // Never take over another feature's request or issue repeated allocations.
-    if (g_running) return "Phone animation unavailable: another request is active";
-    const std::string status = AnimationPlay("LOC_PDA_IDLE");
-    if (g_running) g_phoneOwned = true;
-    TW_Log("Phone animation: %s", status.c_str());
-    return status;
-}
-void AnimationPhoneStop() {
-    // Ownership is cleared on failure/timeout/Stop before another request can start.
-    if (g_phoneOwned) AnimationStop();
-}
-bool AnimationPhoneOwned() { return g_phoneOwned; }
 void AnimationTick() {
     bool key = (GetAsyncKeyState(VK_F10)&0x8000)!=0;
     bool edge = key && !g_f10; g_f10=key;

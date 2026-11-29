@@ -305,10 +305,6 @@ struct DebugHooks {
     std::function<std::string(float)> setFov;
     std::function<float()> fov;
 
-    // Opt-in experimental native phone gates; no phone UI or calls are guaranteed.
-    std::function<std::string()> tryPhone;
-    std::function<std::string()> undoPhone;
-
     // Experimental player animation selector (independent of the camera).
     std::vector<std::string> animations;
     std::function<std::string(const std::string&)> playAnimation;

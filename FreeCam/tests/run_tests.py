@@ -47,8 +47,7 @@ def run_menu_tests(workdir):
     cmd = [cxx, "-std=c++17", "-O2", "-Wall", "-Wextra", "-o", exe,
            os.path.join(HERE, "test_menu.cpp"),
            os.path.join(ROOT, "menu", "patched", "menu_core.cpp"),
-           os.path.join(ROOT, "menu", "freecam_unlock_rules.cpp"),
-           os.path.join(ROOT, "menu", "phone_ui.cpp")]
+           os.path.join(ROOT, "menu", "freecam_unlock_rules.cpp")]
     print(" ".join(cmd))
     build = subprocess.run(cmd, capture_output=True, text=True)
     if build.returncode != 0:

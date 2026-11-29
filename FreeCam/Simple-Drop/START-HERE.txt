@@ -21,20 +21,12 @@ Everything in this folder goes into the folder that has TriadWars.exe in it.
    B / N / H         spawn an NPC 3 m ahead / next NPC / hostile
    G / T             spawn a prop 3 m ahead / next prop
    V                 noclip (experimental: collision pass-through not verified)
-   F10               closes phone and stops camera/noclip/animation (not phone gates)
-   CAMERA FOV        experimental 20-120 degree slider; L records FOV, J plays
+   F10               stops camera/noclip/animation and restores hooks
+   CAMERA FOV        optional 20-120 degree slider (native FOV untouched by default)
    BODYGUARD         experimental random triad / native group join under SPAWN
                      follow/combat unverified; weapon sync not implemented
    PLAYER ANIMATION  experimental selection / play / stop, F10 or 8s releases
                      test in-world; not all animation names are available
-   PHONE             Up Arrow in-world opens a custom phone overlay (not native).
-                     Up/Down select, Left/Right choose car, Enter requests spawn.
-                     Backspace, Esc or F10 closes. Use only in an open area.
-                     Spawns a vehicle 8m ahead; no valet NPC or ownership check.
-                     Attempts phone-idle animation once; may be wrong or absent.
-                     No in-hand prop, native phone or other contacts yet.
-                     Optional Try phone gates changes stats: back up game saves
-                     and LocalServer/state.json; Undo cannot undo an autosave.
    APPEARANCE        background, presets, accent / panel colours and text size
 
    SPAWN's model list starts with the rival triads - 18K, Sun On Yee, Water Street,
@@ -46,7 +38,7 @@ Everything in this folder goes into the folder that has TriadWars.exe in it.
 
 TO TAKE IT OUT
    Delete dinput8.dll from the game folder, and rename dinput8.original.dll back
-   to dinput8.dll if you made one. Phone gate changes may affect saved progress.
+   to dinput8.dll if you made one.
    The menu also writes TW_MenuLog.txt and may write model scan files.
 
 CHECKING THE FILE (optional)
