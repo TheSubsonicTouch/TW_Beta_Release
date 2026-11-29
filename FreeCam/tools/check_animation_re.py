@@ -12,10 +12,23 @@ from pathlib import Path
 # to use on a different build. Bytes were collected from the executable's .text section.
 EXPECTED_SHA256 = '6bd58dbdea8f8acb4d76c24eccff77c14cdd8652408f25c38f7ab8bcb832cf7b'
 LANDMARKS = {
+    'qTreeRB::Get': (0x1a63e0, bytes.fromhex('4c 8d 49 20 48 8b c1 49')),
+    'case-sensitive symbol constructor': (0x1b82a0, bytes.fromhex('83 c8 ff 4c 8b c2 4c 8b')),
     'uppercase symbol constructor': (0x1b8300, bytes.fromhex('41 83 c8 ff 4c 8b ca 4c 8b d1 48 85 d2 75 07')),
+    'ActionNode::FindWithOldPath': (0x29dcf0, bytes.fromhex('48 8b c4 41 56 48 83 ec')),
+    'ActionController::Play(node)': (0x2a0130, bytes.fromhex('48 85 d2 0f 84 6e 01 00')),
+    'ActionController::Play(reset)': (0x2a0730, bytes.fromhex('48 8b 51 18 45 33 c0 48')),
+    'ActionController::Stop': (0x2a3270, bytes.fromhex('40 53 48 83 ec 20 80 3d')),
+    'AnimationGroup::AddRefCount': (0x3d86f0, bytes.fromhex('ff 81 b4 00 00 00 ff 81')),
+    'AnimationDataBase::FindAnimBank': (0x3df230, bytes.fromhex('40 53 48 83 ec 20 48 8b')),
+    'AnimationDataBase::GetInstance': (0x3e0850, bytes.fromhex('48 8b 05 c9 0a 1c 02 c3')),
+    'AnimationDataBaseSystem::GetInstance': (0x3e0860, bytes.fromhex('48 8b 05 51 0a 1c 02 c3')),
+    'AnimationDataBase::IsStreamedIn': (0x3e2950, bytes.fromhex('48 89 5c 24 08 57 48 83')),
+    'AnimationDataBaseSystem::LoadAnimBank': (0x3e2a90, bytes.fromhex('40 53 48 81 ec 80 00 00')),
+    'Creature::PlayAnimation': (0x3e3d30, bytes.fromhex('48 8b c4 57 48 81 ec f0 00 00 00 48 c7 40 90 fe ff ff ff')),
+    'AnimationGroup::SubRefCount': (0x3e5500, bytes.fromhex('48 89 5c 24 08 57 48 83')),
+    'AnimationDataBase::UnloadAnimBank': (0x3e7c00, bytes.fromhex('48 89 5c 24 08 48 89 74')),
     'character animation component lookup': (0x5b0870, bytes.fromhex('48 8b 41 68 48 8b 80 a0 00 00 00 48 85 c0 74 24')),
-    'animation wrapper candidate': (0x5a4df0, bytes.fromhex('48 83 ec 48 48 8b 89 98 00 00 00 c7 44 24 50 00 00 00 00')),
-    'creature play candidate': (0x3e3d30, bytes.fromhex('48 8b c4 57 48 81 ec f0 00 00 00 48 c7 40 90 fe ff ff ff')),
 }
 
 

@@ -26,6 +26,9 @@ void GameplayModsTick();
 void GameplayPanicReset();
 
 // ---- Player & Combat --------------------------------------------------------
+bool GameplayInvincibleIgnore();
+std::string GameplaySetInvincibleIgnore(bool on);
+
 bool GameplayGodMode();
 std::string GameplaySetGodMode(bool on);
 

@@ -1,3 +1,25 @@
+BUILD 48 - PLAYER & NPC ANIMATION BROWSER + INVINCIBILITY (NPCs IGNORE)
+- Fixed the animation playback error in PLAYER ANIMATION: replaced the 18
+  non-existent placeholder clip strings with 222 real UFG clips & ActionTree
+  nodes across 10 Player & NPC categories (Player Movement & Stances, Martial
+  Arts & Strikes, Karate / Boxing / Kung Fu, Weapon & Gunplay Poses, NPC Gang
+  Taunts & Intimidation, NPC Social & Dance, NPC Street Life & Vendors, NPC
+  Smoking / Drinking / Drunk, NPC Sitting / Crouching / Idle, Reactions /
+  Celebrations / Injuries) plus a "Live Loaded (In Memory)" category that scans
+  AnimationDataBase->mAnimations in real time.
+- Added non-blocking animation bank streaming via AnimationDataBaseSystem::LoadAnimBank
+  (0x3e2a90) with reference-counted cleanup, ActionController keep-alive pause
+  during custom animations, clean player Idle restoration on Stop / F10, Loop
+  toggle, searchable popup dropdowns on large selectors, and independent FreeCam
+  exit (leaving Free Camera no longer stops your player animation).
+- Added "Invincibility (NPCs ignore)" toggle under PLAYER & COMBAT: when ON,
+  makes the player invulnerable, flags AIScriptInterfaceComponent::m_IsOutOfFight
+  ([+0x830] & 0x20), sets hostile faction standings against the player to
+  indifferent, clears police pursuit, and forces AllAIUpdateAttackTargetsNow
+  (0x378f60) so all NPCs (including rival triads and cops) ignore the player;
+  when turned OFF, restores faction standings and AI engagement immediately so
+  NPCs and hostiles become aware of the player again.
+
 BUILD 47 - FREECAM DOUBLE-BUFFER FOV FIX & PHONE MOD REMOVAL
 - Fixed Free Camera alternating-frame FOV jolt: TriadWars.exe double-buffers
   UFG::Camera matrices via selector [rcx + 0x100]. FreeCam no longer pokes raw

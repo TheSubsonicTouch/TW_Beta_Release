@@ -924,23 +924,27 @@ void renderMenu() {
     {
         const bool fc = tw::game::FreeCamActive();
         const bool nc = tw::game::NoclipActive();
+        const bool iv = tw::game::GameplayInvincibleIgnore();
         const bool gm = tw::game::GameplayGodMode();
+        const bool an = tw::game::AnimationActive();
         const bool sp = tw::game::GameplaySimPaused();
         const bool fl = tw::game::RenderGameplayFovOverride();
         const bool nw = tw::game::GameplayNeverWanted();
-        if (fc || nc || gm || sp || fl || nw) {
+        if (fc || nc || iv || gm || an || sp || fl || nw) {
             bool any = false;
             auto pill = [&](const char* label, ImVec4 bg, ImVec4 fg) {
                 if (any) ImGui::SameLine(0.0f, 6.0f);
                 drawBadge(label, bg, fg);
                 any = true;
             };
-            if (fc) pill("FREECAM", ImVec4(0.10f, 0.32f, 0.42f, 0.85f), ImVec4(0.55f, 0.94f, 1.0f, 1.0f));
-            if (nc) pill("NOCLIP",  ImVec4(0.42f, 0.14f, 0.12f, 0.85f), ImVec4(1.0f, 0.62f, 0.52f, 1.0f));
-            if (gm) pill("GOD MODE",ImVec4(0.38f, 0.28f, 0.06f, 0.85f), ImVec4(1.0f, 0.88f, 0.36f, 1.0f));
-            if (nw) pill("NO HEAT", ImVec4(0.12f, 0.32f, 0.20f, 0.85f), ImVec4(0.52f, 0.96f, 0.70f, 1.0f));
-            if (sp) pill("PAUSED",  ImVec4(0.38f, 0.12f, 0.34f, 0.85f), ImVec4(0.98f, 0.65f, 0.95f, 1.0f));
-            if (fl) pill("FOV LOCK",ImVec4(0.22f, 0.22f, 0.40f, 0.85f), ImVec4(0.75f, 0.80f, 1.0f, 1.0f));
+            if (fc) pill("FREECAM",   ImVec4(0.10f, 0.32f, 0.42f, 0.85f), ImVec4(0.55f, 0.94f, 1.0f, 1.0f));
+            if (nc) pill("NOCLIP",    ImVec4(0.42f, 0.14f, 0.12f, 0.85f), ImVec4(1.0f, 0.62f, 0.52f, 1.0f));
+            if (iv) pill("INVINCIBLE",ImVec4(0.40f, 0.24f, 0.04f, 0.90f), ImVec4(1.0f, 0.92f, 0.42f, 1.0f));
+            if (gm) pill("GOD MODE",  ImVec4(0.38f, 0.28f, 0.06f, 0.85f), ImVec4(1.0f, 0.88f, 0.36f, 1.0f));
+            if (an) pill("ANIMATION", ImVec4(0.18f, 0.30f, 0.44f, 0.85f), ImVec4(0.68f, 0.88f, 1.0f, 1.0f));
+            if (nw) pill("NO HEAT",   ImVec4(0.12f, 0.32f, 0.20f, 0.85f), ImVec4(0.52f, 0.96f, 0.70f, 1.0f));
+            if (sp) pill("PAUSED",    ImVec4(0.38f, 0.12f, 0.34f, 0.85f), ImVec4(0.98f, 0.65f, 0.95f, 1.0f));
+            if (fl) pill("FOV LOCK",  ImVec4(0.22f, 0.22f, 0.40f, 0.85f), ImVec4(0.75f, 0.80f, 1.0f, 1.0f));
         }
     }
 
@@ -1263,10 +1267,61 @@ void renderMenu() {
             else if (nextClick) { g_menu.select(i); g_menu.handleKey(tw::Key::Right); }
             else if (midClick) {
                 g_menu.select(i);
-                g_menu.handleKey(it.applyOnChange ? tw::Key::Right : tw::Key::Select);
+                if (it.options.size() > 6) {
+                    ImGui::PushID(static_cast<int>(i) + 20000);
+                    ImGui::OpenPopup("##sel_popup");
+                    ImGui::PopID();
+                } else {
+                    g_menu.handleKey(it.applyOnChange ? tw::Key::Right : tw::Key::Select);
+                }
             } else if (rowClick) {
                 if (selected) g_menu.handleKey(tw::Key::Select);
                 else g_menu.select(i);
+            }
+
+            if (it.options.size() > 6) {
+                static char s_popupFilter[96] = {};
+                ImGui::PushID(static_cast<int>(i) + 20000);
+                ImGui::SetNextWindowSizeConstraints(ImVec2(280.0f * scale, 120.0f * scale),
+                                                    ImVec2(440.0f * scale, 380.0f * scale));
+                if (ImGui::BeginPopup("##sel_popup")) {
+                    if (ImGui::IsWindowAppearing()) s_popupFilter[0] = '\0';
+                    ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.12f, 0.06f, 0.08f, 0.94f));
+                    ImGui::SetNextItemWidth(-1.0f);
+                    ImGui::InputTextWithHint("##pfilter", "Type to filter options...",
+                                             s_popupFilter, sizeof s_popupFilter);
+                    ImGui::PopStyleColor();
+                    ImGui::Separator();
+
+                    ImGui::BeginChild("##plist", ImVec2(320.0f * scale, 250.0f * scale), false);
+                    const bool hasPFilter = s_popupFilter[0] != '\0';
+                    const std::string rowLabel = it.label;
+                    const bool applyNow = it.applyOnChange;
+                    auto pickFn = it.onPick;
+                    const std::vector<std::string> optsCopy = it.options;
+                    const std::size_t curIdx = it.optionIndex;
+
+                    for (std::size_t k = 0; k < optsCopy.size(); ++k) {
+                        if (hasPFilter && !containsIgnoreCase(optsCopy[k], s_popupFilter)) continue;
+                        const bool isCur = (k == curIdx);
+                        ImGui::PushID(static_cast<int>(k));
+                        if (ImGui::Selectable(optsCopy[k].c_str(), isCur)) {
+                            g_menu.setOptionIndex(rowLabel, k);
+                            if (applyNow && pickFn) {
+                                const std::string st = pickFn(optsCopy[k]);
+                                if (!st.empty()) g_menu.setStatus(st);
+                            } else {
+                                g_menu.setStatus("Selected: " + optsCopy[k]);
+                            }
+                            ImGui::CloseCurrentPopup();
+                        }
+                        if (isCur && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.5f);
+                        ImGui::PopID();
+                    }
+                    ImGui::EndChild();
+                    ImGui::EndPopup();
+                }
+                ImGui::PopID();
             }
             continue;
         }
@@ -1805,7 +1860,6 @@ void buildMenu() {
     hooks.skyVariants = tw::game::SkyVariantNames();
     hooks.skyState = []() { return tw::game::SkyStateLine(); };
     hooks.setFreeCam = [](bool on) {
-        if (!on) tw::game::AnimationStop();
         return tw::game::FreeCamSetActive(on);
     };
     hooks.setLevel = [](const std::string& t, int l) {
@@ -2051,7 +2105,12 @@ void buildMenu() {
         return std::string(buf);
     };
     hooks.flySpeed = []() { return tw::game::FreeCamSpeed(); };
+    hooks.animationCategories = tw::game::AnimationCategoryNames();
+    hooks.setAnimationCategory = [](int idx) { return tw::game::AnimationSetCategory(idx); };
+    hooks.animationCategory = []() { return tw::game::AnimationCategoryIndex(); };
     hooks.animations = tw::game::AnimationNames();
+    hooks.setAnimationLoop = [](bool loop) { return tw::game::AnimationSetLoop(loop); };
+    hooks.animationLoop = []() { return tw::game::AnimationLoop(); };
     hooks.playAnimation = [](const std::string& name) {
         Job j; j.kind = JobAnimationPlay; j.text = name; pushJob(j);
         return std::string("Animation: request queued");
@@ -2059,6 +2118,11 @@ void buildMenu() {
     hooks.stopAnimation = []() {
         Job j; j.kind = JobAnimationStop; pushJob(j);
         return std::string("Animation: stop queued");
+    };
+    hooks.refreshLiveAnimations = []() {
+        const std::string r = tw::game::AnimationRefreshLive();
+        g_menu.setOptions("Animation", tw::game::AnimationNames());
+        return r;
     };
     hooks.setFov = [](float degrees) {
         if (tw::game::FreeCamPlaying()) return std::string("FOV: stop playback before editing");
@@ -2090,6 +2154,8 @@ void buildMenu() {
     hooks.simPaused = []() { return tw::game::GameplaySimPaused(); };
 
     hooks.playerHealthSummary = []() { return tw::game::GameplayPlayerHealthSummary(); };
+    hooks.setInvincibleIgnore = [](bool on) { return tw::game::GameplaySetInvincibleIgnore(on); };
+    hooks.invincibleIgnore = []() { return tw::game::GameplayInvincibleIgnore(); };
     hooks.setGodMode = [](bool on) { return tw::game::GameplaySetGodMode(on); };
     hooks.godMode = []() { return tw::game::GameplayGodMode(); };
     hooks.refillHealth = []() { return tw::game::GameplayRefillHealth(); };
@@ -2235,6 +2301,8 @@ void buildMenu() {
             g_menu.setToggled("Pause simulation", tw::game::GameplaySimPaused());
 
             g_menu.setInfo("Player health", tw::game::GameplayPlayerHealthSummary());
+            g_menu.setToggled("Loop animation", tw::game::AnimationLoop());
+            g_menu.setToggled("Invincibility (NPCs ignore)", tw::game::GameplayInvincibleIgnore());
             g_menu.setToggled("God mode (invulnerable)", tw::game::GameplayGodMode());
             g_menu.setToggled("Infinite ammo", tw::game::GameplayInfiniteAmmo());
 

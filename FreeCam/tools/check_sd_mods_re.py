@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 CPP_SOURCES = (
     REPO_ROOT / "FreeCam" / "menu" / "freecam_sd_gameplay.cpp",
     REPO_ROOT / "FreeCam" / "menu" / "freecam_render_tweaker.cpp",
+    REPO_ROOT / "FreeCam" / "menu" / "freecam_animation.cpp",
 )
 
 # Static initial values in .data that must match in retail TriadWars.exe:
@@ -40,6 +41,10 @@ STATIC_BYTES = {
         0xCFC30,
         b"\x80\xb9\x00\x01\x00\x00\x00\x48\x8d\x81\x10\x01\x00\x00\x75\x04"
         b"\x48\x8d\x41\x40\xf3\xc3",
+    ),
+    "AttackRightsComponent::CanBeEngagedShared m_IsOutOfFight check (0x382e04)": (
+        0x382E04,
+        bytes.fromhex("41 f6 86 30 08 00 00 20"),
     ),
 }
 

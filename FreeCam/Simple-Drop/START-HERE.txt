@@ -25,8 +25,8 @@ Everything in this folder goes into the folder that has TriadWars.exe in it.
    CAMERA FOV        optional 20-120 degree slider (native FOV untouched by default)
    BODYGUARD         experimental random triad / native group join under SPAWN
                      follow/combat unverified; weapon sync not implemented
-   PLAYER ANIMATION  experimental selection / play / stop, F10 or 8s releases
-                     test in-world; not all animation names are available
+   PLAYER ANIMATION  10 Player & NPC categories + live memory scanner, loop/play/stop
+   INVINCIBILITY     PLAYER & COMBAT toggle: invulnerable & all NPCs/hostiles ignore
    APPEARANCE        background, presets, accent / panel colours and text size
 
    SPAWN's model list starts with the rival triads - 18K, Sun On Yee, Water Street,

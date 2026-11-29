@@ -11,6 +11,7 @@
 // Built and run by run_tests.py; any C++17 compiler will do.
 #include "../menu/freecam_spawn_models.h"
 #include "../menu/freecam_animation.h"
+#include "../menu/freecam_animation_catalog.h"
 #include "../menu/freecam_unlock_rules.h"
 #include "../menu/patched/menu_core.h"
 
@@ -2131,6 +2132,138 @@ void testSleepingDogsSections() {
     check(resets == 1, "Reset render & HUD tweaks runs");
 }
 
+void testCategorizedAnimationsAndInvincibility() {
+    // 1. Verify catalog invariants (curated categories, non-empty entries, sorted hash dict)
+    check(tw::game::anim_data::kCuratedCategoryCount >= 10,
+          "animation catalog has >= 10 curated Player & NPC categories");
+    std::size_t totalCurated = 0;
+    bool allEntriesValid = true;
+    for (std::size_t c = 0; c < tw::game::anim_data::kCuratedCategoryCount; ++c) {
+        const auto& cat = tw::game::anim_data::kCuratedCategories[c];
+        if (!cat.name || !*cat.name || cat.count == 0 || !cat.entries) {
+            allEntriesValid = false;
+            continue;
+        }
+        totalCurated += cat.count;
+        for (std::size_t i = 0; i < cat.count; ++i) {
+            const auto& e = cat.entries[i];
+            if (!e.label || !*e.label || (!*e.clip && !*e.actionPath)) {
+                allEntriesValid = false;
+            }
+        }
+    }
+    check(allEntriesValid && totalCurated >= 200,
+          "all curated animation entries have valid labels and clip/actionPath (>=200 total)");
+
+    bool hashesSorted = tw::game::anim_data::kKnownBipedClipHashCount > 4000;
+    for (std::size_t i = 1; i < tw::game::anim_data::kKnownBipedClipHashCount; ++i) {
+        if (tw::game::anim_data::kKnownBipedClipHashes[i - 1].uid >=
+            tw::game::anim_data::kKnownBipedClipHashes[i].uid) {
+            hashesSorted = false;
+            break;
+        }
+    }
+    check(hashesSorted, "biped clip hash dictionary is strictly sorted by qSymbolUC uid");
+
+    // 2. Verify categorized animation browser + loop + refresh + invincibility ignore toggle
+    tw::Menu menu;
+    tw::DebugHooks hooks;
+    int activeCat = 0;
+    bool loop = true;
+    int refreshes = 0;
+    std::string lastPlayed;
+    int stops = 0;
+    bool invincibleIgnore = false;
+
+    const std::vector<std::vector<std::string>> catLists = {
+        { "Stand Idle", "Look At Watch" },
+        { "NPC Taunt: Come On", "NPC Taunt: Slit Throat", "NPC Taunt: Bring It" },
+        { "Club Dance", "Cheer Celebration" },
+    };
+    hooks.animationCategories = { "Player Movement", "NPC Gang Taunts", "NPC Social & Dance" };
+    hooks.animationCategory = [&activeCat]() { return activeCat; };
+    hooks.setAnimationCategory = [&activeCat, &catLists](int idx) {
+        activeCat = idx;
+        return catLists[static_cast<std::size_t>(idx)];
+    };
+    hooks.animations = catLists[0];
+    hooks.animationLoop = [&loop]() { return loop; };
+    hooks.setAnimationLoop = [&loop](bool on) {
+        loop = on;
+        return on ? std::string("Loop ON") : std::string("Loop OFF");
+    };
+    hooks.playAnimation = [&lastPlayed](const std::string& name) {
+        lastPlayed = name;
+        return "Playing: " + name;
+    };
+    hooks.stopAnimation = [&stops]() {
+        ++stops;
+        return std::string("Animation stopped");
+    };
+    hooks.refreshLiveAnimations = [&refreshes]() {
+        ++refreshes;
+        return std::string("Scanned live clips");
+    };
+    hooks.invincibleIgnore = [&invincibleIgnore]() { return invincibleIgnore; };
+    hooks.setInvincibleIgnore = [&invincibleIgnore](bool on) {
+        invincibleIgnore = on;
+        return on ? std::string("Invincibility ON - NPCs ignore player")
+                  : std::string("Invincibility OFF - NPCs aware again");
+    };
+
+    tw::buildDebugMenu(menu, hooks);
+    menu.setVisible(true);
+
+    check(hasLabel(menu, "Animation category") &&
+          hasLabel(menu, "Animation") &&
+          hasLabel(menu, "Loop animation") &&
+          hasLabel(menu, "Play animation") &&
+          hasLabel(menu, "Stop animation (F10)") &&
+          hasLabel(menu, "Refresh loaded animations"),
+          "categorized animation controls all present");
+
+    // Step category to NPC Gang Taunts -> replaces Animation options & resets index to 0
+    selectLabel(menu, "Animation category");
+    menu.handleKey(tw::Key::Right);
+    check(activeCat == 1, "Animation category selector advances to NPC Gang Taunts");
+    const tw::MenuItem* animRow = menu.item("Animation");
+    check(animRow && animRow->options.size() == 3 && animRow->optionIndex == 0 &&
+          animRow->options[0] == "NPC Taunt: Come On",
+          "changing Animation category updates Animation list and resets optionIndex");
+
+    // Step Animation to second NPC taunt and Play
+    selectLabel(menu, "Animation");
+    menu.handleKey(tw::Key::Right);
+    check(lastPlayed.empty(), "browsing NPC animation does not auto-play");
+    selectLabel(menu, "Play animation");
+    menu.handleKey(tw::Key::Select);
+    check(lastPlayed == "NPC Taunt: Slit Throat", "Play animation triggers chosen NPC taunt");
+
+    // Toggle loop OFF & refresh live clips & stop
+    selectLabel(menu, "Loop animation");
+    menu.handleKey(tw::Key::Select);
+    check(!loop && menu.status() == "Loop OFF", "Loop animation toggle switches to once mode");
+
+    selectLabel(menu, "Refresh loaded animations");
+    menu.handleKey(tw::Key::Select);
+    check(refreshes == 1, "Refresh loaded animations action runs");
+
+    selectLabel(menu, "Stop animation (F10)");
+    menu.handleKey(tw::Key::Select);
+    check(stops == 1, "Stop animation action runs");
+
+    // Verify Invincibility (NPCs ignore) toggle ON and OFF in PLAYER & COMBAT
+    check(hasHeader(menu, "PLAYER & COMBAT") && hasLabel(menu, "Invincibility (NPCs ignore)"),
+          "Invincibility (NPCs ignore) toggle present under PLAYER & COMBAT");
+    selectLabel(menu, "Invincibility (NPCs ignore)");
+    menu.handleKey(tw::Key::Select);
+    check(invincibleIgnore && menu.status() == "Invincibility ON - NPCs ignore player",
+          "Invincibility toggle enables invulnerability + NPC ignore");
+    menu.handleKey(tw::Key::Select);
+    check(!invincibleIgnore && menu.status() == "Invincibility OFF - NPCs aware again",
+          "Invincibility toggle restores NPC awareness when turned OFF");
+}
+
 }  // namespace
 
 int main() {
@@ -2152,6 +2285,7 @@ int main() {
     testCollapsibleSections();
     testRainbowAppearance();
     testSleepingDogsSections();
+    testCategorizedAnimationsAndInvincibility();
     testFramePacer();
     testBodyguardMenu();
     testSectionJump();

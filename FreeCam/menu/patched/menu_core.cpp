@@ -814,12 +814,54 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
         menu.addItem(reset);
     }
 
-    if (hooks.playAnimation && hooks.stopAnimation && !hooks.animations.empty()) {
+    if (hooks.playAnimation && hooks.stopAnimation &&
+        (!hooks.animations.empty() || !hooks.animationCategories.empty())) {
         header("PLAYER ANIMATION");
-        MenuItem choice = makeSelector("Animation", hooks.animations,
-            [&menu](const std::string& name) { menu.setStatus("Animation selected: " + name); return std::string(); });
-        choice.applyOnChange = true;
+        if (!hooks.animationCategories.empty()) {
+            const auto cats = hooks.animationCategories;
+            auto setCatFn = hooks.setAnimationCategory;
+            MenuItem catSel = makeSelector(
+                "Animation category", cats,
+                [&menu, cats, setCatFn](const std::string& catName) -> std::string {
+                    int idx = 0;
+                    for (std::size_t i = 0; i < cats.size(); ++i) {
+                        if (cats[i] == catName) { idx = static_cast<int>(i); break; }
+                    }
+                    if (setCatFn) {
+                        std::vector<std::string> list = setCatFn(idx);
+                        menu.setOptions("Animation", list);
+                        menu.setOptionIndex("Animation", 0);
+                        char buf[160];
+                        std::snprintf(buf, sizeof buf, "Category: %s (%zu animations)",
+                                      catName.c_str(), list.size());
+                        return buf;
+                    }
+                    return "Category: " + catName;
+                });
+            if (hooks.animationCategory) {
+                const int startCat = hooks.animationCategory();
+                if (startCat >= 0 && static_cast<std::size_t>(startCat) < cats.size())
+                    catSel.optionIndex = static_cast<std::size_t>(startCat);
+            }
+            catSel.applyOnChange = true;
+            menu.addItem(catSel);
+        }
+
+        MenuItem choice = makeSelector("Animation", hooks.animations, hooks.playAnimation);
+        choice.applyOnChange = false;
         menu.addItem(choice);
+
+        if (hooks.setAnimationLoop) {
+            MenuItem loop;
+            loop.label = "Loop animation";
+            loop.kind = ItemKind::Toggle;
+            loop.toggled = hooks.animationLoop ? hooks.animationLoop() : true;
+            loop.onToggle = [&menu, fn = hooks.setAnimationLoop](bool on) {
+                menu.setStatus(fn(on));
+            };
+            menu.addItem(loop);
+        }
+
         MenuItem play; play.label = "Play animation"; play.kind = ItemKind::Action;
         play.onAction = [&menu, fn = hooks.playAnimation]() {
             const MenuItem* row = menu.item("Animation");
@@ -829,9 +871,21 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
             menu.setStatus(fn(row->options[row->optionIndex]));
         };
         menu.addItem(play);
+
         MenuItem stop; stop.label = "Stop animation (F10)"; stop.kind = ItemKind::Action;
         stop.onAction = [&menu, fn = hooks.stopAnimation]() { menu.setStatus(fn()); };
         menu.addItem(stop);
+
+        if (hooks.refreshLiveAnimations) {
+            MenuItem scan;
+            scan.label = "Refresh loaded animations";
+            scan.kind = ItemKind::Action;
+            scan.onAction = [&menu, fn = hooks.refreshLiveAnimations]() {
+                menu.setStatus(fn());
+            };
+            menu.addItem(scan);
+        }
+
         MenuItem status; status.label = "Animation status"; status.kind = ItemKind::Info;
         status.text = "idle"; menu.addItem(status);
     }
@@ -1569,7 +1623,8 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
     }
 
     // ---- Player & Combat (SD-ModMenu port) -------------------------------
-    const bool anyPlayer = hooks.setGodMode || hooks.refillHealth || hooks.setMaxHealth ||
+    const bool anyPlayer = hooks.setInvincibleIgnore || hooks.setGodMode ||
+                           hooks.refillHealth || hooks.setMaxHealth ||
                            hooks.setInfiniteAmmo || hooks.refillAmmo;
     if (anyPlayer) {
         header("PLAYER & COMBAT");
@@ -1579,6 +1634,16 @@ void buildDebugMenu(Menu& menu, const DebugHooks& hooks) {
             info.kind = ItemKind::Info;
             info.text = hooks.playerHealthSummary();
             menu.addItem(info);
+        }
+        if (hooks.setInvincibleIgnore) {
+            MenuItem inv;
+            inv.label = "Invincibility (NPCs ignore)";
+            inv.kind = ItemKind::Toggle;
+            inv.toggled = hooks.invincibleIgnore ? hooks.invincibleIgnore() : false;
+            inv.onToggle = [&menu, fn = hooks.setInvincibleIgnore](bool on) {
+                menu.setStatus(fn(on));
+            };
+            menu.addItem(inv);
         }
         if (hooks.setGodMode) {
             MenuItem god;

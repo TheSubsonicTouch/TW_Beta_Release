@@ -17,12 +17,17 @@ WHAT WAS ADDED
                                           over the JSON tree - unit tested in tests/
     json_util.h                           the menu's JSON reader/writer (from the menu's
                                           own repository), vendored so the rules build
+    freecam_animation.h / .cpp            categorized Player & NPC animation browser,
+                                          non-blocking AnimationDataBaseSystem bank streamer,
+                                          ActionController override/restore, and live RAM scanner
+    freecam_animation_catalog.h           10 curated Player & NPC categories (222 entries) +
+                                          4,837 sorted biped qSymbolUC clip hashes
     freecam_wardrobe.h / .cpp             the wardrobe outfit / top / pants mixer
     freecam_sd_gameplay.h / .cpp          Sleeping Dogs gameplay ports (SD-ModMenu /
-                                          TheoryEngine): God mode, health/ammo, daylight
-                                          clock/wind/sim speed, police heat & traffic,
-                                          vehicle repair/flip/invulnerability, GPS waypoint
-                                          & bookmark fast travel
+                                          TheoryEngine): Invincibility (NPCs ignore player),
+                                          God mode, health/ammo, daylight clock/wind/sim speed,
+                                          police heat & traffic, vehicle repair/flip/invuln,
+                                          GPS waypoint & bookmark fast travel
     freecam_render_tweaker.h / .cpp       Sleeping Dogs RenderTweaker & Camera-Mod ports:
                                           Gameplay FOV override, HUD/minimap/health/damage
                                           toggles, 11 RenderFrameFeatures toggles, LOD scale

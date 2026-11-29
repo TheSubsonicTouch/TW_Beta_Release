@@ -305,10 +305,16 @@ struct DebugHooks {
     std::function<std::string(float)> setFov;
     std::function<float()> fov;
 
-    // Experimental player animation selector (independent of the camera).
+    // Categorized Player & NPC animation browser (independent of the camera).
+    std::vector<std::string> animationCategories;
+    std::function<std::vector<std::string>(int)> setAnimationCategory;
+    std::function<int()> animationCategory;
     std::vector<std::string> animations;
+    std::function<std::string(bool)> setAnimationLoop;
+    std::function<bool()> animationLoop;
     std::function<std::string(const std::string&)> playAnimation;
     std::function<std::string()> stopAnimation;
+    std::function<std::string()> refreshLiveAnimations;
 
     // The recorded path. "Record" takes the camera's current pose, "play" flies the path
     // back over the time it was recorded, and "clear" forgets it. The speeds are the same
@@ -363,6 +369,8 @@ struct DebugHooks {
 
     // Player & combat (ported from SD-ModMenu).
     std::function<std::string()> playerHealthSummary;
+    std::function<std::string(bool)> setInvincibleIgnore;
+    std::function<bool()> invincibleIgnore;
     std::function<std::string(bool)> setGodMode;
     std::function<bool()> godMode;
     std::function<std::string()> refillHealth;

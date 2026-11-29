@@ -46,9 +46,11 @@ constexpr uintptr_t kRvaTodSetWind         = 0x0729b0;
 constexpr uintptr_t kRvaGroundProbe        = 0x0eeae0;
 constexpr uintptr_t kRvaGroundSolve        = 0x0eed60;
 constexpr uintptr_t kRvaFindComponent      = 0x1c8ae0;
+constexpr uintptr_t kRvaAllAiUpdateNow     = 0x378f60;
 constexpr uintptr_t kRvaCopInstance        = 0x42a960;
 constexpr uintptr_t kRvaCopSetHeatLevel    = 0x42bbb0;
 constexpr uintptr_t kRvaAmbientPedsSet     = 0x45f850;
+constexpr uintptr_t kRvaGameStatInstance   = 0x531020;
 constexpr uintptr_t kRvaGetHealthComp      = 0x5b06f0;
 constexpr uintptr_t kRvaGetVehMover        = 0x5b0bb0;
 constexpr uintptr_t kRvaOccupantGetVeh     = 0x5c9d60;
@@ -82,9 +84,11 @@ const PrologueSig kSignatures[] = {
     { kRvaGroundProbe,       { 0x48, 0x8b, 0xc4, 0x53, 0x56, 0x57, 0x48, 0x81 } },
     { kRvaGroundSolve,       { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83 } },
     { kRvaFindComponent,     { 0x44, 0x8b, 0x49, 0x60, 0x44, 0x8b, 0xda, 0x45 } },
+    { kRvaAllAiUpdateNow,    { 0x48, 0x8b, 0x05, 0x19, 0x66, 0xf5, 0x01, 0x48 } },
     { kRvaCopInstance,       { 0x40, 0x53, 0x48, 0x83, 0xec, 0x30, 0x48, 0xc7 } },
     { kRvaCopSetHeatLevel,   { 0x48, 0x89, 0x5c, 0x24, 0x08, 0x57, 0x48, 0x83 } },
     { kRvaAmbientPedsSet,    { 0x48, 0x83, 0xec, 0x28, 0x80, 0x3d, 0xdd, 0x28 } },
+    { kRvaGameStatInstance,  { 0x40, 0x53, 0x48, 0x83, 0xec, 0x30, 0x48, 0xc7 } },
     { kRvaGetHealthComp,     { 0x48, 0x8b, 0x41, 0x68, 0x48, 0x8b, 0x80, 0x40 } },
     { kRvaGetVehMover,       { 0x48, 0x8b, 0x41, 0x68, 0x48, 0x8b, 0x80, 0xd0 } },
     { kRvaOccupantGetVeh,    { 0x48, 0x8b, 0x41, 0x70, 0x48, 0x85, 0xc0, 0x74 } },
@@ -149,6 +153,9 @@ bool Verified() {
 }
 
 // ---- Persistent toggle & cached readout state -------------------------------
+bool g_invincibleIgnore = false;
+bool g_hasSavedStandings = false;
+uint32_t g_savedStandings[39 * 39] = {};
 bool g_godMode = false;
 bool g_infiniteAmmo = false;
 bool g_neverWanted = false;
@@ -436,6 +443,121 @@ bool SehCopSetHeat(int level) {
         }
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+// Applies or restores full Invincibility + NPC Ignore mode:
+//   1. HealthComponent (+0x79/+0x7a) + SimObjectCharacterProperties (+0x50) invulnerability.
+//   2. AIScriptInterfaceComponent::m_IsOutOfFight ([aiScript + 0x830] bit 0x20), checked by
+//      AttackRightsComponent::CanBeEngagedShared (0x382d70) so NO NPC can target/engage player.
+//   3. GameStatTracker::Instance() (0x531020) mFactionInterface.mStandings[39][39] (+0x0):
+//      converts HOSTILE (2) cells against FACTION_PLAYER (2 / player's actual faction) to
+//      INDIFFERENT (1) while preserving any newly triggered hostilities in g_savedStandings,
+//      and restores the full 39x39 faction matrix on OFF so hostiles immediately notice again.
+//   4. CopSystem ExcludePlayerForRestOfChase + heat clear while ON, restored on OFF.
+//   5. ActiveAIEntityComponent::AllAIUpdateAttackTargetsNow (0x378f60) to force immediate
+//      re-evaluation across every active NPC in the world on toggle ON and toggle OFF.
+bool SehApplyInvincibleIgnore(bool on, bool forceImmediate) {
+    const uintptr_t b = Base();
+    __try {
+        EnsureThreadAllocator();
+        uint8_t* player = ResolveLocalPlayer(b);
+        bool touched = false;
+        bool needAiRetarget = forceImmediate;
+
+        // 1. Faction standings matrix on GameStatTracker::Instance() (+0x0, 39x39 uint32_t)
+        int actualPlayerFaction = 2;  // FACTION_PLAYER
+        uint8_t* aiScriptComp = nullptr;
+        if (player) {
+            void* attackRights = ResolveComponentSlot(player, 0x2f0);
+            if (Readable(attackRights, 0x2790)) {
+                auto* arBytes = static_cast<uint8_t*>(attackRights);
+                auto* aiEntity = *reinterpret_cast<uint8_t**>(arBytes + 0x2660);
+                aiScriptComp = *reinterpret_cast<uint8_t**>(arBytes + 0x2780);
+                if (Readable(aiEntity, 0x120)) {
+                    auto* props = *reinterpret_cast<uint8_t**>(aiEntity + 0x118);
+                    if (Readable(props, 0xd0)) {
+                        const int f = *reinterpret_cast<int32_t*>(props + 0xc8);
+                        if (f >= 0 && f < 39) actualPlayerFaction = f;
+                    }
+                }
+            }
+        }
+
+        using GameStatFn = uint8_t*(__fastcall*)();
+        uint8_t* gs = FnAt<GameStatFn>(kRvaGameStatInstance)();
+        if (Readable(gs, sizeof g_savedStandings)) {
+            auto* live = reinterpret_cast<uint32_t*>(gs);
+            if (on) {
+                if (!g_hasSavedStandings) {
+                    std::memcpy(g_savedStandings, live, sizeof g_savedStandings);
+                    g_hasSavedStandings = true;
+                }
+                const int playerFactions[2] = { 2, actualPlayerFaction };
+                for (int pfIdx = 0; pfIdx < 2; ++pfIdx) {
+                    const int pf = playerFactions[pfIdx];
+                    if (pfIdx == 1 && pf == 2) continue;
+                    for (int f = 0; f < 39; ++f) {
+                        const size_t idxA = static_cast<size_t>(f) * 39u + static_cast<size_t>(pf);
+                        const size_t idxB = static_cast<size_t>(pf) * 39u + static_cast<size_t>(f);
+                        if (live[idxA] == 2u) {  // FACTIONSTANDING_HOSTILE -> INDIFFERENT (1)
+                            g_savedStandings[idxA] = 2u;
+                            live[idxA] = 1u;
+                            needAiRetarget = true;
+                        }
+                        if (live[idxB] == 2u) {
+                            g_savedStandings[idxB] = 2u;
+                            live[idxB] = 1u;
+                            needAiRetarget = true;
+                        }
+                    }
+                }
+                touched = true;
+            } else if (g_hasSavedStandings) {
+                std::memcpy(live, g_savedStandings, sizeof g_savedStandings);
+                g_hasSavedStandings = false;
+                needAiRetarget = true;
+                touched = true;
+            }
+        }
+
+        // 2. AIScriptInterfaceComponent::m_IsOutOfFight ([aiScript + 0x830] bit 0x20)
+        if (Readable(aiScriptComp, 0x838)) {
+            if (on) {
+                if ((aiScriptComp[0x830] & 0x20u) == 0) {
+                    aiScriptComp[0x830] |= 0x20u;
+                    needAiRetarget = true;
+                }
+            } else {
+                if ((aiScriptComp[0x830] & 0x20u) != 0) {
+                    aiScriptComp[0x830] &= static_cast<uint8_t>(~0x20u);
+                    needAiRetarget = true;
+                }
+            }
+            touched = true;
+        }
+
+        // 3. Player health invulnerability + police pursuit suppression
+        if (player) {
+            if (SehApplyGodMode(on ? true : g_godMode, on && forceImmediate)) {
+                touched = true;
+            }
+        }
+        if (forceImmediate) {
+            SehCopSetNeverWanted(on ? true : g_neverWanted);
+        } else if (on && g_cachedHeatLevel > 0) {
+            SehCopSetHeat(0);
+        }
+
+        // 4. Force every active AI entity to drop/re-acquire attack targets immediately
+        if (needAiRetarget && player) {
+            using AllAiFn = void(__fastcall*)();
+            FnAt<AllAiFn>(kRvaAllAiUpdateNow)();
+        }
+        return touched && player != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        TW_Log("GameplayMods: SEH in SehApplyInvincibleIgnore(%d)", on ? 1 : 0);
         return false;
     }
 }
@@ -752,7 +874,11 @@ bool GameplayModsVerified() { return Verified(); }
 
 void GameplayModsTick() {
     if (!Verified()) return;
-    if (g_godMode) SehApplyGodMode(true, false);
+    if (g_invincibleIgnore) {
+        SehApplyInvincibleIgnore(true, false);
+    } else if (g_godMode) {
+        SehApplyGodMode(true, false);
+    }
     if (g_infiniteAmmo) SehApplyAmmo(true, true, true);
     if (g_neverWanted) {
         if (g_cachedHeatLevel > 0) SehCopSetHeat(0);
@@ -775,19 +901,35 @@ void GameplayPanicReset() {
 
 // ---- Player & Combat --------------------------------------------------------
 
+bool GameplayInvincibleIgnore() { return g_invincibleIgnore; }
+
+std::string GameplaySetInvincibleIgnore(bool on) {
+    if (!Verified()) return "Invincibility: executable mismatch";
+    g_invincibleIgnore = on;
+    if (!SehApplyInvincibleIgnore(on, true)) {
+        return on ? "Invincibility (NPCs ignore): armed (waiting for player)"
+                  : "Invincibility (NPCs ignore): OFF";
+    }
+    return on ? "Invincibility ON - invulnerable & all NPCs ignore player"
+              : "Invincibility OFF - NPCs & hostiles aware of player again";
+}
+
 bool GameplayGodMode() { return g_godMode; }
 
 std::string GameplaySetGodMode(bool on) {
     if (!Verified()) return "God mode: executable mismatch";
     g_godMode = on;
-    if (!SehApplyGodMode(on, on))
+    const bool effectiveInvuln = on || g_invincibleIgnore;
+    if (!SehApplyGodMode(effectiveInvuln, on))
         return on ? "God mode: armed (waiting for player)" : "God mode: off";
+    if (!on && g_invincibleIgnore)
+        return "God mode: OFF (Invincibility mode still keeping player invulnerable)";
     return on ? "God mode: ON - player is invulnerable" : "God mode: OFF - normal damage restored";
 }
 
 std::string GameplayRefillHealth() {
     if (!Verified()) return "Health: executable mismatch";
-    if (!SehApplyGodMode(g_godMode, true)) return "Health: enter the world first";
+    if (!SehApplyGodMode(g_godMode || g_invincibleIgnore, true)) return "Health: enter the world first";
     return "Health: refilled to 100%";
 }
 
@@ -916,7 +1058,7 @@ bool GameplayNeverWanted() { return g_neverWanted; }
 std::string GameplaySetNeverWanted(bool on) {
     if (!Verified()) return "Police: executable mismatch";
     g_neverWanted = on;
-    if (!SehCopSetNeverWanted(on))
+    if (!SehCopSetNeverWanted(on || g_invincibleIgnore))
         return on ? "Never wanted: armed" : "Never wanted: off";
     return on ? "Never wanted: ON - police ignore player" : "Never wanted: OFF - normal police response";
 }
