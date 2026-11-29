@@ -20,12 +20,14 @@ def xor(data):
 
 
 def read():
+    if not os.path.exists(PATH):
+        return "<UserOptions>\r\n</UserOptions>\r\n"
     with open(PATH, "rb") as f:
         return xor(f.read()).decode("utf-8")
 
 
 def write(text):
-    if not os.path.exists(ORIG):
+    if os.path.exists(PATH) and not os.path.exists(ORIG):
         shutil.copy2(PATH, ORIG)
     with open(PATH, "wb") as f:
         f.write(xor(text.encode("utf-8")))
@@ -47,5 +49,8 @@ if __name__ == "__main__":
         write(set_param(read(), sys.argv[2], sys.argv[3]))
         print(read())
     elif cmd == "restore":
-        shutil.copy2(ORIG, PATH)
-        print(read())
+        if os.path.exists(ORIG):
+            shutil.copy2(ORIG, PATH)
+            print(read())
+        else:
+            print("No UserOptions.dat.orig backup found (nothing to restore).")

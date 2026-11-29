@@ -1,0 +1,156 @@
+==============================================================================
+  TRIAD WARS - ALL-IN-ONE OFFLINE SERVER + DEBUG & MOD SUITE (BUILD 48)
+  Single Drag-and-Drop Pack for a Fresh, Untouched Triad Wars Directory
+==============================================================================
+
+WHAT THIS PACK DOES
+-------------------
+Triad Wars' official servers shut down in 2016, so an untouched copy of the
+game cannot get past the title/login screen on its own. Dropping the contents
+of this folder into a clean Triad Wars game directory gives you EVERYTHING in
+one go without modifying TriadWars.exe:
+
+  1. Offline Local Server (LocalServer\ + Play-TriadWars.bat)
+     Emulates the entire Triad Wars backend locally on your PC (tutorials,
+     turf, raids, rackets, 114 open-world/errand jobs, challenges, XP/ranks,
+     all 792 wardrobe pieces, 28 outfits, and 247 vehicles).
+
+  2. In-Game Debug & Mod Suite (dinput8.dll v1.0.0.48)
+     Press INSERT or F1 in-game to open the crimson/gold overlay menu with:
+       * PLAYER ANIMATION   - 10 browsable Player & NPC categories (222 clips
+                              including Martial Arts, Karate/Boxing/Kung Fu,
+                              Weapon Poses, NPC Gang Taunts, Club Dance,
+                              Vendors, Smoking/Drinking/Drunk, Sitting/Idle,
+                              Reactions) + Live Loaded (In Memory) scanner,
+                              searchable dropdowns, Loop toggle, Play & Stop.
+       * PLAYER & COMBAT    - Invincibility (NPCs ignore player: makes you
+                              invulnerable AND makes all NPCs, rival triads,
+                              and cops ignore you while ON, and restores full
+                              NPC awareness immediately when turned OFF),
+                              God Mode, Refill/Max Health, Infinite Ammo.
+       * CAMERA             - Smooth Free Camera (no FOV jolt), Keyframe Path
+                              Recorder, FreeCam FOV & Gameplay FOV override.
+       * SPAWN & PROPS      - Spawn rival triads, civilians, bodyguards, cars,
+                              weapons & props with 3D wireframe preview.
+       * POLICE & TRAFFIC   - Never Wanted, Heat 0-5, Cops/Peds/Traffic toggle
+                              & Traffic Density slider.
+       * WORLD & SKY        - Weather presets & rain/wetness sliders, Daylight
+                              Clock hour/speed/freeze, Wind, Slow-Mo / Sim
+                              Speed & Pause, Sky Override & Custom RGB Tint.
+       * VEHICLE            - Repair Vehicle, Indestructible Vehicle, Flip.
+       * FAST TRAVEL        - Teleport to Map GPS Waypoint, Drop at FreeCam,
+                              Save/Load Position Bookmarks, Step/Unstick.
+       * RENDER & HUD       - Toggle HUD, Minimap, Health Meter, PostFX, DOF,
+                              AO, Motion Blur, Lights, Wireframe, Water, LOD.
+       * WARDROBE & UNLOCKS - Mix any Top/Pants/Look & Unlock All Content.
+       * APPEARANCE         - Menu themes, dragon backdrops & Rainbow Accent.
+
+
+BEFORE YOU START (ONE-TIME REQUIREMENT)
+---------------------------------------
+- Windows PC with a clean/untouched Triad Wars folder (containing TriadWars.exe).
+- Python 3.9 or newer installed from https://www.python.org/downloads/
+  IMPORTANT: Tick "Add python.exe to PATH" in the Python installer!
+- TCP port 443 free on localhost (close Skype/IIS/VPN if port 443 is busy).
+
+
+HOW TO INSTALL (DRAG & DROP - 3 STEPS)
+--------------------------------------
+1. Open this TriadWars-DragAndDrop folder.
+2. Press Ctrl+A to select ALL files and folders inside it, then drag & drop
+   them directly into your Triad Wars folder (the folder with TriadWars.exe).
+   NOTE: Drag the CONTENTS inside this folder, not the outer wrapper folder!
+
+   Your game folder should now contain these right next to TriadWars.exe:
+       TriadWars.exe                 (your untouched game executable)
+       dinput8.dll                   (Build 48 Debug & Mod Suite)
+       LocalServer\                  (offline server + game database)
+       Play-TriadWars.bat            (main launcher - double-click to play!)
+       Play-TriadWars-FPS.bat        (optional 30-120 FPS capped launcher)
+       Change-Look.bat               (optional out-of-game outfit picker)
+       Player-Model-Changer.bat      (optional Tk GUI preset outfit tool)
+       Restore-Original-Config.bat   (restores original UserOptions.dat)
+       INSTRUCTIONS.txt              (this guide)
+
+3. Double-click Play-TriadWars.bat to play!
+   - It automatically backs up UserOptions.dat -> UserOptions.dat.orig,
+     points the client at localhost, starts LocalServer minimized, and
+     launches TriadWars.exe with the Debug Menu loaded.
+   - Leave the minimized Python server window open while playing.
+
+
+IN-GAME CONTROLS & QUICK HOTKEYS
+--------------------------------
+Once you are loaded into Hong Kong (past the title/loading screen):
+
+  Insert or F1        Open / Close the Debug & Mod Suite
+  Mouse               Click toggles, drag sliders, click middle selector box
+                      to open a searchable popup list, click [+] / [-] headers
+  Up / Down / Enter   Keyboard navigation (D-Pad + A/B on controller)
+  Left / Right        Adjust sliders or step < / > options
+  PageUp / PageDown   Jump between menu sections
+  F10                 Emergency Stop / Panic Reset (stops active player
+                      animation, unpauses simulation, resets 1.0x sim speed)
+
+  Free Camera & Spawner Hotkeys (when Free Camera / Spawner active):
+  W A S D             Fly camera horizontally (Shift = faster, Ctrl = slower)
+  Space / C           Fly camera Up / Down
+  Right Mouse (hold)  Aim camera
+  U                   Toggle player control while Free Camera stays parked
+  O / P               Freeze camera / Follow or Look-at player
+  L / J / M           Record keyframe / Play camera path / Clear path
+  V / [ / ]           Toggle Noclip / Decrease or Increase Noclip speed
+  B / N / H           Spawn selected NPC / Next NPC model / Toggle Hostile
+  G / T               Spawn selected Prop / Next Prop model
+  R                   Reset spawner if fault-blocked
+
+
+HOW TO USE ANIMATIONS & INVINCIBILITY
+-------------------------------------
+  Playing Player & NPC Animations:
+    1. Press Insert (or F1) -> go to PLAYER ANIMATION.
+    2. Pick an 'Animation category' (e.g. NPC Gang Taunts, NPC Social & Dance,
+       Karate/Boxing/Kung Fu, Smoking/Drinking/Drunk, or Live Loaded).
+    3. Pick an 'Animation' (click the middle box to search by keyword!).
+    4. Set 'Loop animation' ON (repeat) or OFF (play once), then click
+       'Play animation'. Unloaded banks stream in automatically.
+    5. Click 'Stop animation (F10)' or press F10 anytime to return to normal
+       player movement. You can freely enter/exit Free Camera to take shots
+       without interrupting your animation!
+
+  Using Invincibility (NPCs Ignore Player):
+    1. Press Insert (or F1) -> go to PLAYER & COMBAT.
+    2. Toggle 'Invincibility (NPCs ignore)' ON:
+       - You cannot take damage, police drop heat/chases, and ALL NPCs
+         (including hostile rival triads) immediately ignore you.
+    3. Toggle 'Invincibility (NPCs ignore)' OFF:
+       - Normal faction hostility and AI target awareness are restored right
+         away so nearby enemies and cops react to you again.
+
+
+SAVE DATA & OPTIONAL TOOLS
+--------------------------
+- Your save profile is stored at: LocalServer\state.json
+  Back it up anytime, or delete it (with game & server closed) to start fresh.
+- Optional Vanilla Crash Fix (1-in-7 launch spot-shadow bug in TriadWars.exe):
+  Open Command Prompt in the game folder and run:
+      python LocalServer\tools\patch_exe.py apply
+  (Saves TriadWars.exe.orig backup; run 'restore' anytime to undo.)
+- Optional Frame Rate Cap (30 / 45 / 60 / 90 / 120 FPS):
+  Launch via Play-TriadWars-FPS.bat instead of Play-TriadWars.bat.
+
+
+CLEAN UNINSTALL (RESTORING AN UNTOUCHED FOLDER)
+-----------------------------------------------
+1. Close Triad Wars and the minimized LocalServer window.
+2. Double-click Restore-Original-Config.bat (puts back UserOptions.dat.orig).
+3. Delete dinput8.dll, LocalServer\, Play-TriadWars*.bat, Change-Look.bat,
+   Player-Model-Changer.bat, model_manager.py, Mods\, Restore-Original-Config.bat,
+   INSTRUCTIONS.txt, SHA256SUMS.txt, and TW_MenuLog.txt.
+   Your TriadWars.exe and game archives remain 100% original.
+
+
+FILE VERIFICATION
+-----------------
+dinput8.dll (v1.0.0.48) SHA-256: c0ded563be2a123484b1689c4839c45240b830331fee28f706d4375bdfa292e5
+Verify on Windows with:  certutil -hashfile dinput8.dll SHA256
