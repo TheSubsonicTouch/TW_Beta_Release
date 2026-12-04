@@ -24,3 +24,12 @@ while you play. Next time, just double-click Play-TriadWars.bat again.
 
 You start as a brand-new player: create your enforcer, pick a name, choose
 your turf, then play through the tutorials.
+
+
+MULTIPLAYER
+-----------
+Want to play with friends instead of (only) against the AI rivals? See
+`StreetsOnline/README.md` — a multiplayer mod built on this server where
+every player gets a real account and real turf on the world map, and every
+player is raidable by every other player. One machine hosts; everyone else
+points their game at it.

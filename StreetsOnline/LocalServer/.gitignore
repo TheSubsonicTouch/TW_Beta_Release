@@ -1,0 +1,7 @@
+# runtime state (created on first run)
+state.json
+world.json
+accounts/
+logs/
+__pycache__/
+*.pyc
